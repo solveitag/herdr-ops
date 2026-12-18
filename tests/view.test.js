@@ -19,7 +19,7 @@ function element(kind='div'){
   return proxy;
 }
 const pendingJobs=[];
-const cx={notify(){},timer:{every(){}},spawn(fn){pendingJobs.push(Promise.resolve(fn(cx)));}};
+const cx={notify(){},timer:{every(){}},spawn(fn){const job=Promise.resolve(fn(cx));pendingJobs.push(job);return job;}};
 async function drainJobs(){while(pendingJobs.length)await Promise.all(pendingJobs.splice(0));}
 const now=new Date().toISOString();
 const issue={identifier:'DEV-1',title:'Example issue with a long title that should wrap naturally',priority:2,project:'Project Nimbus',status:'In Review',statusType:'started',updatedAt:now,completedAt:null};
@@ -583,6 +583,57 @@ test('saving integrations supersedes an in-flight board refresh without publishi
  assert.deepEqual(v.config.linear.projects,['Project Atlas','Project Horizon']);
  assert.equal(v.snapshot,null);
  assert.equal(v.githubSnapshot,null);
+});
+
+test('save uses a task context and the next refresh accepts both newly scoped snapshots',async()=>{
+ const prefix='/fabricated/data/engineering-ops/';
+ const config={version:1,linear:{team:'ENG',projects:['Project Atlas']},github:null};
+ const cat={version:1,source:'linear',fetchedAt:now,teams:[{key:'ENG',name:'Engineering',projects:config.linear.projects,excluded:0}]};
+ const discovery={version:1,source:'github',fetchedAt:now,repository:'example-org/atlas'};
+ const files=new Map([[prefix+'integration-config.json',JSON.stringify(config)],
+   [prefix+'linear-catalog.json',JSON.stringify(cat)],[prefix+'github-catalog.json',JSON.stringify(discovery)]]);
+ const {instance:v}=view({localFiles:files});
+ v.refresh(cx);await drainJobs();
+ click(v.render(cx),'ops-integrations');await drainJobs();
+ click(v.render(cx),'ops-map-github-0');
+ // A native click context belongs to the synchronous callback only.
+ let active=true;
+ const eventCx={notify(){assert.ok(active,'expired click context');},
+   spawn(fn){assert.ok(active,'expired click context');return cx.spawn(fn);}};
+ const save=id(v.render(cx),'ops-save-integrations').props.on_click({},eventCx);
+ active=false;
+ await save;await drainJobs();
+ assert.match(strings(v.render(cx)),/Preferences saved/);
+ assert.equal(v.loading,false);
+ const next=JSON.parse(files.get(prefix+'integration-config.json'));
+ assert.deepEqual(next.github,{repository:discovery.repository,project:'Project Atlas'});
+ const board={version:1,source:'linear',team:'ENG',fetchedAt:now,scope:next,projects:next.linear.projects,
+   issues:[{...issue,identifier:'ENG-1',project:'Project Atlas'}]};
+ const gh={...github,team:'ENG',scope:next,repository:next.github.repository,project:next.github.project,prs:[pr(1,{ticketKey:'ENG-1'})]};
+ const status={version:1,scope:next,phase:'idle',updatedAt:now,lastSuccessAt:now,requestId:null,message:null};
+ files.set(prefix+'portable-board.json',JSON.stringify(board));
+ files.set(prefix+'portable-github.json',JSON.stringify(gh));
+ for(const source of ['linear','github'])files.set(prefix+'portable-'+source+'-status.json',JSON.stringify(status));
+ // Exercise the periodic refresh after the newly configured workers publish.
+ v.refresh(cx);await drainJobs();
+ click(v.render(cx),'ops-board');
+ assert.equal(v.snapshot.issues.length,1);
+ assert.equal(v.githubSnapshot.prs.length,1);
+ assert.match(strings(v.render(cx)),/Linear · Current/);
+ assert.match(strings(v.render(cx)),/GitHub · Current/);
+});
+
+test('a rejected native refresh launch does not lock later refreshes',async()=>{
+ const prefix='/fabricated/data/engineering-ops/';
+ const config={version:1,linear:{team:'ENG',projects:['Project Atlas']},github:null};
+ const files=new Map([[prefix+'integration-config.json',JSON.stringify(config)]]);
+ const {instance:v}=view({localFiles:files});
+ const rejected={notify(){},spawn(){throw new Error('Native task unavailable');}};
+ assert.doesNotThrow(()=>v.refresh(rejected));
+ assert.equal(v.loading,false);
+ v.refresh(cx);await drainJobs();
+ assert.deepEqual(v.config,config);
+ assert.equal(v.loading,false);
 });
 
 test('Integrations uses responsive provider cards and a save bar outside the scroll area',async()=>{
