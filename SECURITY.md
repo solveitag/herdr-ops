@@ -1,6 +1,6 @@
 # Security
 
-This is a release candidate. Report vulnerabilities privately rather than opening a public issue. Use GitHub's private vulnerability reporting feature on the official repository (Security tab, then Report a vulnerability). If that feature is not available, wait for a maintainer to provide a verified private reporting channel before sharing sensitive details.
+This project is in beta. Report vulnerabilities privately rather than opening a public issue. Use GitHub's private vulnerability reporting feature on the official repository (Security tab, then Report a vulnerability). If that feature is not available, wait for a maintainer to provide a verified private reporting channel before sharing sensitive details.
 
 Include the affected revision, a description, a reproducible example using fabricated data, and impact. Do not send actual API tokens, local credential files, or private ticket/PR/agent data.
 
