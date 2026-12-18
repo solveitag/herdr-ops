@@ -2,9 +2,9 @@
 
 A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your Linear work, GitHub pull requests, and coding agents in one native workspace.
 
-![Native Herdr demo board showing Project Atlas and Project Horizon](docs/images/demo-board.png)
+![Full Engineering Ops workspace with fictional board, terminal and agent sidebar](docs/images/demo-workspace.webp)
 
-*Actual desktop board with fictional data, cropped to show only the demo board.*
+*Full-window illustration based on the native UI. Ticket, project, PR and terminal content are fictional; this is not live integration or native acceptance evidence.*
 
 **v0.3.0 (initial beta)** · Source-available · Read-only integrations
 

@@ -7,7 +7,7 @@
 - Prioritize active assignments in board columns. Show explicit active assignments outside the visible columns in a compact row, including tickets absent from the current cache when All projects is selected. Highlight active agents whose ticket is completed.
 - Keep project scope, read-only integration behavior, and the existing polling intervals unchanged. Clearing search restores the default board layout.
 
-Native desktop acceptance and full-window fictional demo screenshot are pending.
+Native desktop acceptance remains pending. The README includes a sanitized full-window illustrative preview with fictional content.
 
 ## 0.3.0 (initial beta)
 
