@@ -1,4 +1,4 @@
-"""Keep the Herdr gallery bundle identical to the installed mod sources."""
+"""Keep the Herdr gallery bundle identical to the installed layout and mod sources."""
 from pathlib import Path
 import unittest
 
@@ -20,4 +20,6 @@ class GalleryBundleTests(unittest.TestCase):
     def test_gallery_entry_assets(self):
         self.assertTrue((ENTRY / "RECIPE.md").read_text(encoding="utf-8").startswith("# Engineering Ops"))
         self.assertEqual((ENTRY / "preview.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertFalse((ENTRY / "layouts").exists())
+        layout = Path("layouts/engineering-ops.json")
+        self.assertEqual((ENTRY / layout).read_bytes(), (ROOT / layout).read_bytes())
+        self.assertFalse((ENTRY / "keys.json").exists())

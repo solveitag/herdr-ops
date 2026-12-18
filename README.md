@@ -16,11 +16,11 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 - Keep terminal sessions in view. Resize the board and terminal panes using the native layout controls.
 - Inspect local sync health and distinguish current, cached, unavailable and fictional information.
 
-Engineering Ops does not write to Linear or GitHub, grant approvals, launch agents, merge PRs or deploy software. This is an independent mod, not a fork or official Herdr product.
+Engineering Ops does not write to Linear or GitHub, grant approvals, launch agents, merge PRs or deploy software. This is an independent Herdr layout containing two custom mods, not a fork or official Herdr product.
 
 ## Try the demo first
 
-You need Herdr desktop (not the TUI), its core runtime and Python 3.10+. Node.js 22+ is needed only for developer tests. The mod does not require an additional web server or third-party Python packages.
+You need Herdr desktop (not the TUI), its core runtime and Python 3.10+. Node.js 22+ is needed only for developer tests. The layout does not require an additional web server or third-party Python packages.
 
 1. [Install into a separate test profile](docs/INSTALL.md).
 2. From the repository directory, prepare the fictional catalogs. Use the actual test app home instead of the example path.
@@ -58,6 +58,8 @@ Click a linked ticket ID to open the original Linear issue in your browser. Link
 Choose **Settings**, then the native Herdr **Look** options to select a light or dark appearance. The board and agent sidebar follow Herdr's selected appearance and theme, including the semantic lane and status colors. Terminal programs can have their own color settings.
 
 ## Documentation
+
+- [Herdr gallery layout and rebuild recipe](engineering-ops/RECIPE.md)
 
 - [Installation, validation and removal](docs/INSTALL.md)
 - [Integration setup](docs/CONNECT.md)

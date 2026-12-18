@@ -1,6 +1,6 @@
 # Contributor instructions
 
-- Preserve Herdr desktop's layout, settings, keybindings and running sessions. This is a standalone mod.
+- Preserve Herdr desktop's layout, settings, keybindings and running sessions. This is a separate layout with two cooperating mods.
 - Read the installed app home's AGENTS.md and API declarations before native installation. Stop on compatibility failures.
 - Keep provider integrations read-only. No issue mutations, agent prompts, merges, credential storage, automated deployments, or approval actions without explicit design and security review.
 - Never commit credentials, real snapshots, agent output, local machine details or user configuration. Tests must use fictional data.
