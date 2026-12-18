@@ -51,9 +51,11 @@ Read [integration setup](docs/CONNECT.md) before using a token. The provider scr
 
 ## Ticket navigation (v0.3.1 preview)
 
-Use the board search to filter tickets and agents by ticket ID, title, or agent name. Matching cached tickets in hidden columns are included during search. Clear the search to restore the default layout. The search is shared between the board and sidebar in local Herdr state.
+Use the outlined Search field to filter tickets and agents by ticket ID, title, or agent name. Matching cached tickets in hidden columns are included during search. Clear the search to restore the default layout. The search is shared between the board and sidebar in local Herdr state.
 
 Click a linked ticket ID to open the original Linear issue in your browser. Links require a provider URL from a fresh sync using the updated worker; demo records and uncached tickets do not have links. Active assignments outside the displayed columns appear above the board, without altering the ticket's status or provider scope.
+
+Choose **Settings**, then the native Herdr **Look** options to select a light or dark appearance. The board and agent sidebar follow Herdr's selected appearance and theme, including the semantic lane and status colors. Terminal programs can have their own color settings.
 
 ## Documentation
 

@@ -6,6 +6,7 @@
 - Open a known ticket in Linear from the board or agent sidebar using its validated provider URL. Existing snapshots gain links after a sync with the updated foreground worker. Demo records and missing URLs are not linked.
 - Prioritize active assignments in board columns. Show explicit active assignments outside the visible columns in a compact row, including tickets absent from the current cache when All projects is selected. Highlight active agents whose ticket is completed.
 - Keep project scope, read-only integration behavior, and the existing polling intervals unchanged. Clearing search restores the default board layout.
+- Give the search field a visible outline and label, with an accent for active searches. Open native Look settings directly and cover both light and dark board and agent palettes in view tests.
 
 Native desktop acceptance remains pending. The README includes a sanitized full-window illustrative preview with fictional content.
 

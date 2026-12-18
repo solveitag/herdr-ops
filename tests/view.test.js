@@ -27,15 +27,15 @@ const pr=(number,extra={})=>({number,title:'Example PR',ticketKey:'DEV-1',headSh
 const github={version:1,source:'github',repository:'example-org/nimbus',project:'Project Nimbus',fetchedAt:now,prs:[pr(1,{draft:true,checks:'FAILURE'}),pr(2,{review:'REVIEW_REQUIRED'}),pr(3,{state:'MERGED',closedAt:now})]};
 const list=[{address:'t1',pane:'p1',title:'DEV-2 work',tab_name:'DEV-1',pane_name:'Example QA',space_name:'Example Workspace',status:'working',program:{name:'Codex'},focused:true}];
 const theme=new Proxy({},{get:(_,p)=>String(p)});
-function view({nativeLink=true,modName='engineering-ops',props=undefined,agentList=list,sharedState=new Map(),sharedAvailable=true,terminalList=[],localFiles=null}={}){
+function view({nativeLink=true,modName='engineering-ops',props=undefined,agentList=list,sharedState=new Map(),sharedAvailable=true,terminalList=[],localFiles=null,appearance={dark:true}}={}){
   const calls=[];let checking=true;
   const kit={View:class{},div:()=>element()};
   const base={h_flex:()=>element('row'),v_flex:()=>element('column'),
-    InputState:{new:({value=''})=>{let current=value;const handlers={};return {value:()=>current,on:(event,fn)=>{handlers[event]=fn;},set_value:v=>{current=v;handlers.change?.({},cx);}};}},
+    InputState:{new:({value='',placeholder})=>{let current=value;const handlers={};return {placeholder,focused:false,focus(){this.focused=true;},value:()=>current,on:(event,fn)=>{handlers[event]=fn;},set_value:v=>{current=v;handlers.change?.({},cx);}};}},
     Input:{new:state=>element('input').state(state)},
     TextView:{markdown:(id,md)=>element('markdown').id(id).child(md)}};
   if(nativeLink) base.Link={new:id=>element('link').id(id)};
-  const herdr={agents:()=>agentList,terminals:()=>terminalList,panes:()=>[{pane:'p1',branch:'main'}],appHome:()=>'/fabricated',readTextFile(path){if(localFiles)return localFiles.get(path)??null;throw new Error('Unexpected file read');},writeTextFile(path,value,expected){if(!localFiles)throw new Error('Unexpected file write');if((localFiles.get(path)??null)!==expected)throw new Error('Conflict');localFiles.set(path,value);},checking:()=>checking,theme:()=>theme,settings:()=>({dark:true}),commands:()=>[{name:'layout.resize'},{name:'pane.rename'}],run:(name,args)=>calls.push([name,args])};
+  const herdr={agents:()=>agentList,terminals:()=>terminalList,panes:()=>[{pane:'p1',branch:'main'}],appHome:()=>'/fabricated',readTextFile(path){if(localFiles)return localFiles.get(path)??null;throw new Error('Unexpected file read');},writeTextFile(path,value,expected){if(!localFiles)throw new Error('Unexpected file write');if((localFiles.get(path)??null)!==expected)throw new Error('Conflict');localFiles.set(path,value);},checking:()=>checking,theme:()=>theme,settings:()=>appearance,commands:()=>[{name:'layout.resize'},{name:'pane.rename'}],run:(name,args)=>calls.push([name,args])};
   if(sharedAvailable){herdr.shared=key=>sharedState.get(key);herdr.setShared=(key,value)=>{sharedState.set(key,value);};}
   const src=fs.readFileSync(new URL(`../mods/${modName}/main.js`,import.meta.url),'utf8')
     .replace(/^import .*;\n/gm,'')
@@ -800,6 +800,51 @@ test('board search drives both views, reveals matching review lanes and clears b
  assert.ok(id(board.render(cx),'hidden-active-DEV-1'));
  assert.match(strings(rail.render(cx)),/Agents \(1\)/);
  assert.deepEqual(calls,[]);
+});
+test('search has a visible native field, focus target, active accent and bounded toolbar in both appearances',()=>{
+ const appearance={dark:true};
+ const {instance:board,calls}=view({appearance});
+ for(const dark of [true,false]){
+   appearance.dark=dark;
+   for(const width of [650,1600]){
+     board.width=width;
+     let tree=board.render(cx);
+     const frame=id(tree,'ops-search-field');
+     assert.ok(frame);
+     assert.equal(frame.props.border,1);
+     assert.equal(frame.props.border_color,'muted');
+     assert.equal(frame.props.bg,'raised');
+     assert.equal(frame.props.h,30);
+     assert.match(strings(frame),/Search/);
+     assert.equal(id(frame,'ops-ticket-search').props.state.placeholder,'Ticket ID or agent');
+     frame.kids[0].props.on_click({},cx);
+     assert.equal(board.searchInput.focused,true);
+     assertBoundedToolbar(tree,'ops-project-row');
+     board.searchInput.set_value('DEV-1');
+     tree=board.render(cx);
+     assert.equal(id(tree,'ops-search-field').props.border_color,'accent');
+     click(tree,'ops-search-clear');
+     assert.equal(id(board.render(cx),'ops-search-field').props.border_color,'muted');
+   }
+ }
+ click(board.render(cx),'ops-settings');
+ assert.deepEqual(calls,[['app.settings',{section:'look'}]]);
+});
+test('board lanes and agent indicators follow the same native appearance on re-render',()=>{
+ const appearance={dark:true};
+ const {instance:board}=view({appearance});
+ const {instance:rail}=view({appearance,modName:'engineering-ops-agents'});
+ board.snapshot={...board.snapshot,issues:[{...issue,status:'In Progress',statusType:'started'}]};
+ assert.equal(id(board.render(cx),'lane-column-working').props.bg,'#172C3D');
+ assert.match(strings(rail.render(cx)),/working/);
+ const statusColor=()=>flatten(id(rail.render(cx),'ops-agent-t1')).find(n=>n?.kids?.includes('working'))?.props.text_color;
+ assert.equal(statusColor(),'#7DD3FC');
+ appearance.dark=false;
+ assert.equal(id(board.render(cx),'lane-column-working').props.bg,'#EEF7FC');
+ assert.equal(statusColor(),'#075985');
+ appearance.dark=true;
+ assert.equal(id(board.render(cx),'lane-column-working').props.bg,'#172C3D');
+ assert.equal(statusColor(),'#7DD3FC');
 });
 test('active completed tickets retain Done and explicit cache-missing assignments remain visible',()=>{
  const terminalList=[{address:'t1',state:'live',labels:{'engineering-ops.ticket':'DEV-1'}}];

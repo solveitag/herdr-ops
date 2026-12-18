@@ -52,7 +52,7 @@ export default class EngineeringOps extends View {
   }
   initSearch(){
     if(!base.InputState?.new||!base.Input?.new)return;
-    this.searchInput=base.InputState.new({placeholder:'Search tickets or agents',value:sharedSearch(herdrApi)});
+    this.searchInput=base.InputState.new({placeholder:'Ticket ID or agent',value:sharedSearch(herdrApi)});
     this.searchInput.on('change',(_,cx)=>this.setSearch(this.searchInput.value(),cx));
   }
   setSearch(value,cx){
@@ -67,6 +67,14 @@ export default class EngineeringOps extends View {
   clearSearch(cx){
     this.searchInput?.set_value('');
     this.setSearch('',cx);
+  }
+  searchField(t,query){
+    // gpui-base inputs are unstyled; this native frame remains identifiable
+    // when empty and inherits the host's light or dark appearance.
+    return h_flex().id('ops-search-field').w(238).h(30).px(7).gap(6).items_center().flex_none()
+      .rounded(5).border(1).border_color(query?t.accent:t.muted).bg(t.raised)
+      .child(text('Search',t.foreground,11).id('ops-search-label').flex_none().cursor_pointer().on_click(()=>this.searchInput.focus?.()))
+      .child(base.Input.new(this.searchInput).id('ops-ticket-search').w(170).h(26).flex_none());
   }
   ticketLink(identifier,id,t){
     const url=linearIssueUrl(this.snapshot,identifier);
@@ -548,9 +556,9 @@ export default class EngineeringOps extends View {
     const ci=this.mode==='health'||this.mode==='integrations'?[]:[ciStatus];
     const reload=button('ops-refresh',syncing?'Refreshing…':this.requestError?'Reload failed':workerOnline(this.worker)||workerOnline(this.githubWorker)?'Reload':'Refresh view',syncing,t,(_,cx)=>this.requestSync(cx));
     const integrationButton=button('ops-integrations','Integrations',this.mode==='integrations',t,(_,cx)=>this.openIntegrations(cx));
-    const settingsButton=button('ops-settings','⚙ Settings',false,t,()=>run('app.settings',{}));
+    const settingsButton=button('ops-settings','⚙ Settings',false,t,()=>run('app.settings',{section:'look'}));
     const searchControls=this.mode==='board'?[
-      ...(this.searchInput?[base.Input.new(this.searchInput).id('ops-ticket-search').w(220).h(28).flex_none()]:[]),
+      ...(this.searchInput?[this.searchField(t,query)]:[]),
       ...(query?[button('ops-search-clear','Clear',false,t,(_,cx)=>this.clearSearch(cx)),text(`${boardIssues.length} tickets`,t.muted,11).flex_none()]:[])
     ]:[];
     const row=()=>h_flex().items_center().gap(6);
