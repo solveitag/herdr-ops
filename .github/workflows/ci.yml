@@ -1,0 +1,44 @@
+name: Engineering Ops checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Show runtime versions
+        run: |
+          node --version
+          python3 --version
+      - name: Test board model and headless view structure
+        run: node --test tests/model.test.js tests/view.test.js
+      - name: Test read-only sync
+        run: python3 -m unittest discover -s tests -v
+      - name: Validate JavaScript and JSON
+        run: |
+          node --check mods/engineering-ops/main.js
+          node --check mods/engineering-ops-agents/main.js
+          python3 -m json.tool layouts/engineering-ops.json > /dev/null
+          python3 -m json.tool mods/engineering-ops/mod.json > /dev/null
+          python3 -m json.tool mods/engineering-ops-agents/mod.json > /dev/null
+      - name: Compile Python entrypoints
+        run: python3 -m py_compile scripts/install.py scripts/sync_linear.py scripts/sync_github.py scripts/integration_config.py scripts/portable_linear.py scripts/portable_github.py scripts/portable_poll.py
+  windows-checks:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate read-only sync and file locking with fabricated data
+        shell: powershell
+        run: python -m unittest discover -s tests -v

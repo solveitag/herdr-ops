@@ -1,0 +1,16 @@
+# Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| Board is unconfigured | Run the appropriate catalog discovery or fictional demo command, open Integrations, select a team and projects, and save. |
+| Catalog expired | Run discovery again in the intended profile. Catalogs are valid for selection for 24 hours. |
+| Awaiting snapshot | Run the selected provider's one-shot command with the exact configured home. |
+| GitHub not configured | Discover the intended repository and map it to one selected Linear project. |
+| CI unknown or cached | Verify current results in GitHub. Manual snapshots do not establish live check status. |
+| Stale / offline status | Click the source indicator to see Sync health. Confirm the visible foreground process is still running, the scope matches, and the local timestamp is current. |
+| Scope changed | Reopen Integrations, review the saved selection, and regenerate both scoped snapshots. Start polling again only after checking the new scope. |
+| Native check fails or says headless | Verify the installed desktop app and declarations, then use the interactive desktop shell. Stop on incompatibility. |
+| Installer refuses a file | It will not overwrite a different file. Review, back up and validate any update separately. |
+| Endpoint protection flags a file | Stop and use your normal security incident process. Do not disable protection or restore suspect files to continue. |
+
+Use only fictional data when reporting ordinary bugs publicly. Do not post tokens, real cache contents, agent output, private paths or screenshots that contain confidential work. Report vulnerabilities through the [security reporting process](../SECURITY.md).
