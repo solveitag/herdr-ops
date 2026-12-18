@@ -69,4 +69,4 @@ Choose **Settings**, then the native Herdr **Look** options to select a light or
 
 ## License
 
-Copyright 2026 Solve IT Advisory Group LLC. The intended license is Apache License 2.0 with Commons Clause License Condition v1.0. This is a source-available license, not OSI-approved open source. See the complete proposed [license](LICENSE) and [attribution](NOTICE). The Commons Clause restricts selling the software as defined in its terms; it is not a blanket ban on every commercial use. Herdr itself is distributed separately under its own terms.
+Copyright 2026 Solve IT Advisory Group LLC. The repository license is Apache License 2.0 with Commons Clause License Condition v1.0. This is a source-available license, not OSI-approved open source. See the complete [license](LICENSE) and [attribution](NOTICE). The Commons Clause restricts selling the software as defined in its terms; it is not a blanket ban on every commercial use. Herdr itself is distributed separately under its own terms.
