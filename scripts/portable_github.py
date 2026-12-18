@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Visible read-only GitHub discovery, snapshot and foreground polling."""
 import argparse
-import getpass
 import json
 import pathlib
 import sys
 
 from integration_config import ConfigError, parse_integration_config
 from portable_linear import load_config, protect_live
-from sync_linear import SyncError, atomic_write, iso, utc_now, sync_lock
+from sync_linear import SyncError, atomic_write, iso, utc_now, sync_lock, read_hidden_token
 from sync_github import request_page, snapshot
 
 from portable_poll import watch, status, refresh
@@ -95,9 +94,7 @@ def main():
                         if (catalog.get('source') != 'github' or
                                 catalog.get('repository') != config['github']['repository']):
                             raise SyncError('Discover the selected repository before syncing')
-                    if not sys.stdin.isatty():
-                        raise SyncError('An interactive terminal is required')
-                    token = getpass.getpass('Fine-grained READ-ONLY GitHub token (hidden): ').strip()
+                    token = read_hidden_token('Fine-grained READ-ONLY GitHub token (hidden): ')
                     if not token.startswith('github_pat_') or any(c.isspace() for c in token):
                         raise SyncError('A dedicated fine-grained GitHub token is required')
                     if args.action == 'discover':

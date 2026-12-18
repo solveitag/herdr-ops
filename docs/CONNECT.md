@@ -2,7 +2,7 @@
 
 Complete the credential-free demo and native checks first. Live provider synchronization in this candidate has not yet been verified end to end. Use a dedicated test team/repository, where you have permission to access the data, before relying on the board for operational decisions.
 
-The scripts use the providers' read-only GraphQL queries. They do not change provider-side permissions; the operator must restrict the credentials appropriately. Enter tokens only at the hidden prompt in an interactive terminal. Never place them in arguments, preferences, a screenshot, a PR, or an environment/config file for this project.
+The scripts use the providers' read-only GraphQL queries. They do not change provider-side permissions; the operator must restrict the credentials appropriately. Enter tokens only at the hidden prompt in an interactive terminal. Never place them in arguments, preferences, a screenshot, a PR, or an environment/config file for this project. If hidden input is unavailable, the script stops without reading a token. Use an interactive terminal that supports hidden input.
 
 ## Linear
 

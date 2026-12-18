@@ -2,6 +2,8 @@
 """Read-only Linear GraphQL sync. Local cache only; no dependencies or mutations."""
 import datetime as dt, json, os, pathlib, sys, tempfile, urllib.request, urllib.error
 from contextlib import contextmanager
+import getpass
+import warnings
 
 ENDPOINT = 'https://api.linear.app/graphql'
 QUERY = '''query EngineeringOps($filter: IssueFilter!, $after: String) {
@@ -13,6 +15,18 @@ QUERY = '''query EngineeringOps($filter: IssueFilter!, $after: String) {
 COMPLETED_CONTEXT_DAYS = 30  # Only 7 days render in the Kanban Done lane.
 
 class SyncError(Exception): pass
+
+
+def read_hidden_token(prompt):
+    """Refuse credential entry if the terminal cannot suppress echo."""
+    if not sys.stdin.isatty():
+        raise SyncError('An interactive terminal is required')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        try:
+            return getpass.getpass(prompt).strip()
+        except getpass.GetPassWarning:
+            raise SyncError('Hidden credential input unavailable; use a terminal that supports it') from None
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):

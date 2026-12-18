@@ -10,5 +10,6 @@ First prepared public release candidate for Engineering Ops.
 - Local sync health, demo mode, one-shot snapshots and visible foreground polling.
 - Separate layout and non-overwriting installer.
 - Credential-free demo, documentation and contribution framework.
+- Credential prompts refuse visible-input fallback; CI pins the reviewed checkout action commit.
 
 Windows desktop demo and native validation were exercised on Herdr desktop 0.1.21. Live provider validation and native Linux/macOS acceptance are pending.

@@ -2,7 +2,6 @@
 """Visible read-only Linear discovery, snapshot and foreground polling."""
 import argparse
 import collections
-import getpass
 import json
 import pathlib
 import re
@@ -13,7 +12,7 @@ import urllib.request
 
 from integration_config import ConfigError, parse_integration_config, _project
 from sync_linear import (ENDPOINT, NoRedirect, SyncError, atomic_write,
-                         iso, utc_now, snapshot, sync_lock)
+                         iso, utc_now, snapshot, sync_lock, read_hidden_token)
 
 from portable_poll import watch, status, refresh
 
@@ -228,7 +227,7 @@ def main():
                         data = json.loads(f.read(850001))
                     if data.get('source') != 'linear':
                         raise SyncError('Run live discovery before a live sync')
-                token = getpass.getpass('Read-only Linear API key (hidden): ').strip()
+                token = read_hidden_token('Read-only Linear API key (hidden): ')
                 if not token or any(c.isspace() for c in token):
                     raise SyncError('Invalid key entry')
                 if args.action == 'discover':

@@ -1,4 +1,9 @@
 import datetime as dt
+import getpass
+import io
+import warnings
+from contextlib import redirect_stdout, redirect_stderr
+from unittest.mock import patch
 import json
 import pathlib
 import sys
@@ -9,6 +14,7 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'))
 import portable_linear as p
 import sync_linear as s
+import portable_github as g
 
 ENG='11111111-1111-1111-1111-111111111111'
 OPS='22222222-2222-2222-2222-222222222222'
@@ -95,5 +101,57 @@ class PortableLinearTests(unittest.TestCase):
             path=pathlib.Path(d)/p.CATALOG
             path.write_text('{"source":"linear"}')
             with self.assertRaises(s.SyncError):p.protect_live(path)
+
+class HiddenCredentialTests(unittest.TestCase):
+    providers = (
+        (p, 'fabricated-key', []),
+        (g, 'github_pat_fabricated', ['--repository', 'example-org/example']),
+    )
+
+    def run_discovery(self, provider, token, args, *, tty, fallback):
+        with tempfile.TemporaryDirectory() as home:
+            def prompt(_):
+                if fallback:
+                    warnings.warn('echo unavailable', getpass.GetPassWarning)
+                    self.fail('Fallback input must not be reached')
+                return ' ' + token + ' '
+            with patch.object(sys, 'argv', ['sync', '--home', home, 'discover', *args]), \
+                 patch.object(sys.stdin, 'isatty', return_value=tty), \
+                 patch.object(getpass, 'getpass', side_effect=prompt) as read, \
+                 patch.object(provider, 'discover', return_value={'source': 'fabricated'}) as discover, \
+                 redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                code = provider.main()
+                self.assertNotIn(token, out.getvalue() + err.getvalue())
+                catalog = pathlib.Path(home) / 'data' / 'engineering-ops' / provider.CATALOG
+                if tty and not fallback:
+                    self.assertEqual(code, 0)
+                    self.assertTrue(catalog.is_file())
+                    discover.assert_called_once_with(token, *([args[-1]] if args else []))
+                else:
+                    self.assertEqual(code, 1)
+                    discover.assert_not_called()
+                    self.assertFalse(catalog.exists())
+                    self.assertIn('Hidden credential input unavailable' if fallback else
+                                  'An interactive terminal is required', err.getvalue())
+                if tty:
+                    read.assert_called_once()
+                else:
+                    read.assert_not_called()
+
+    def test_both_providers_abort_before_echo_fallback(self):
+        for provider, token, args in self.providers:
+            with self.subTest(provider=provider.__name__):
+                self.run_discovery(provider, token, args, tty=True, fallback=True)
+
+    def test_both_providers_reject_noninteractive_input(self):
+        for provider, token, args in self.providers:
+            with self.subTest(provider=provider.__name__):
+                self.run_discovery(provider, token, args, tty=False, fallback=False)
+
+    def test_both_providers_keep_hidden_prompt_working(self):
+        for provider, token, args in self.providers:
+            with self.subTest(provider=provider.__name__):
+                self.run_discovery(provider, token, args, tty=True, fallback=False)
+
 
 if __name__=='__main__':unittest.main()
