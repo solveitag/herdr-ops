@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "linear": {
+    "team": "ENG",
+    "projects": ["Project Atlas", "Project Horizon"]
+  },
+  "github": null
+}

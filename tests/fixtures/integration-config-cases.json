@@ -1,0 +1,147 @@
+[
+  {
+    "name": "Linear only",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": null}",
+    "valid": true
+  },
+  {
+    "name": "one mapped GitHub repo",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": {\"repository\": \"example-org/atlas-demo\", \"project\": \"Project Atlas\"}}",
+    "valid": true
+  },
+  {
+    "name": "non-ASCII project",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Projet \\u00c9toile \\ud83d\\ude80\"]}, \"github\": null}",
+    "valid": true
+  },
+  {
+    "name": "missing file",
+    "raw": null,
+    "valid": true
+  },
+  {
+    "name": "blank file",
+    "raw": "",
+    "valid": false
+  },
+  {
+    "name": "malformed JSON",
+    "raw": "{",
+    "valid": false
+  },
+  {
+    "name": "JSON null",
+    "raw": "null",
+    "valid": false
+  },
+  {
+    "name": "wrong version",
+    "raw": "{\"version\": 2, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "boolean version",
+    "raw": "{\"version\": true, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "unknown field",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": null, \"token\": \"fabricated-value\"}",
+    "valid": false
+  },
+  {
+    "name": "missing GitHub field",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}}",
+    "valid": false
+  },
+  {
+    "name": "missing team",
+    "raw": "{\"version\": 1, \"linear\": {\"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "lower-case team",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"eng\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "team with newline",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\\n\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "no projects",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": []}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "duplicate project",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Atlas\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "reserved All selector",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"All\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "control character",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project\\nAtlas\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "leading/trailing spaces",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\" Project Atlas\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "project limit",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"P0\", \"P1\", \"P2\", \"P3\", \"P4\", \"P5\", \"P6\", \"P7\", \"P8\", \"P9\", \"P10\", \"P11\", \"P12\", \"P13\", \"P14\", \"P15\", \"P16\", \"P17\", \"P18\", \"P19\", \"P20\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "project length",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]}, \"github\": null}",
+    "valid": false
+  },
+  {
+    "name": "arbitrary URL",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": {\"repository\": \"https://example.org/repo\", \"project\": \"Project Atlas\"}}",
+    "valid": false
+  },
+  {
+    "name": "path traversal",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": {\"repository\": \"example-org/..\", \"project\": \"Project Atlas\"}}",
+    "valid": false
+  },
+  {
+    "name": "query string",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": {\"repository\": \"example-org/repo?x=1\", \"project\": \"Project Atlas\"}}",
+    "valid": false
+  },
+  {
+    "name": "newline",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": {\"repository\": \"example-org/repo\\n\", \"project\": \"Project Atlas\"}}",
+    "valid": false
+  },
+  {
+    "name": "wrong project",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": {\"repository\": \"example-org/repo\", \"project\": \"Project Other\"}}",
+    "valid": false
+  },
+  {
+    "name": "noncanonical repo",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": {\"repository\": \"Example-Org/Repo\", \"project\": \"Project Atlas\"}}",
+    "valid": false
+  },
+  {
+    "name": "multiple repositories",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": {\"repository\": [\"example-org/a\", \"example-org/b\"], \"project\": \"Project Atlas\"}}",
+    "valid": false
+  },
+  {
+    "name": "GitHub token not allowed",
+    "raw": "{\"version\": 1, \"linear\": {\"team\": \"ENG\", \"projects\": [\"Project Atlas\", \"Project Horizon\"]}, \"github\": {\"repository\": \"example-org/repo\", \"project\": \"Project Atlas\", \"token\": \"fabricated\"}}",
+    "valid": false
+  }
+]
