@@ -6,7 +6,7 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 
 *Full-window illustration based on the native UI. Ticket, project, PR and terminal content are fictional; this is not live integration or native acceptance evidence.*
 
-**v0.3.0 (initial beta)** · Source-available · Read-only integrations
+**v0.3.1 (beta)** · Source-available · Read-only integrations
 
 ## What it does
 
@@ -49,7 +49,7 @@ Read [integration setup](docs/CONNECT.md) before using a token. The provider scr
 
 **Compatibility:** the demo and native mod checks have been exercised on Herdr desktop for Windows, including version 0.1.21. Live Linear and GitHub synchronization, project selection, PR history, automatic UI refresh and manual Reload have been exercised on Windows with foreground workers in WSL. Automated tests cover JavaScript and Python; CI runs on Linux and Windows. Native Linux and macOS desktop behavior has not yet been verified. No automatic startup is included.
 
-## Ticket navigation (v0.3.1 preview)
+## Ticket navigation
 
 Use the outlined Search field to filter tickets and agents by ticket ID, title, or agent name. Matching cached tickets in hidden columns are included during search. Clear the search to restore the default layout. The search is shared between the board and sidebar in local Herdr state.
 
