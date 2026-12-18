@@ -236,6 +236,64 @@ export function filterIssues(snapshot, project, now=Date.now()) {
     return laneFor(i) !== null;
   }).sort(orderIssues);
 }
+// Shared local search only. No provider requests or terminal inspection.
+export const SEARCH_KEY='engineering-ops.search.v1';
+export function normalizeSearch(value){
+  return typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,' ').slice(0,120).trim():'';
+}
+export function sharedSearch(api){
+  try{return normalizeSearch(api?.shared?.(SEARCH_KEY));}catch(_){return '';}
+}
+function matchesSearch(query, keys, fields){
+  const terms=normalizeSearch(query).toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack=fields.filter(v=>typeof v==='string').join(' ').toLowerCase();
+  const ids=keys.filter(Boolean).map(v=>v.toLowerCase());
+  return terms.every(term=>issueKey(term.toUpperCase())?ids.includes(term):haystack.includes(term));
+}
+export function matchesAgentSearch(a,query){
+  return matchesSearch(query,[a.assignment?.ticket],[a.assignment?.ticket,a.displayName,a.issueTitle,a.issueStatus,a.status,a.program]);
+}
+export function matchesIssueSearch(i,query,agentRows=[]){
+  return matchesSearch(query,[i.identifier],[i.identifier,i.title,i.status,i.project,...agentRows.map(a=>a.displayName)]);
+}
+export function isActiveAgent(a){
+  return a?.status==='working'||a?.status==='blocked'||Boolean(a?.decision);
+}
+// Accept only provider-returned HTTPS issue URLs for this exact identifier.
+// Old snapshots without a URL and synthetic demo data remain non-clickable.
+export function linearIssueUrl(snapshot,identifier){
+  if(snapshot?.source!=='linear'||!issueKey(identifier))return null;
+  const issue=snapshot.issues?.find(i=>i.identifier===identifier);
+  const url=issue?.url;
+  if(typeof url!=='string'||url.length>2048||/\s/.test(url))return null;
+  const match=/^https:\/\/linear\.app\/[a-zA-Z0-9_-]+\/issue\/([A-Z][A-Z0-9]{1,11}-\d+)(?:\/[a-zA-Z0-9_-]+)?$/.exec(url);
+  return match?.[1]===identifier?url:null;
+}
+// Search all scoped cached issue records, including hidden lanes and older
+// completions. The default board retains its normal seven-day Done limit.
+export function searchedIssues(snapshot,project,query,roster=[],now=Date.now()){
+  const q=normalizeSearch(query);
+  const matchRows=i=>roster.filter(a=>a.assignment?.ticket===i.identifier);
+  const issues=q?(snapshot?.issues||[]).filter(i=>(project==='All'||i.project===project)&&laneFor(i)!==null&&matchesIssueSearch(i,q,matchRows(i))).sort(orderIssues):filterIssues(snapshot,project,now);
+  return issues.sort((a,b)=>Number(matchRows(b).some(isActiveAgent))-Number(matchRows(a).some(isActiveAgent))||orderIssues(a,b));
+}
+// Surface explicit active assignments which cannot appear in the current
+// columns. No invented issue metadata; selected project boundaries stay intact.
+export function hiddenActiveTickets(snapshot,project,roster,visibleIssues,query=''){
+  const visible=new Set(visibleIssues.map(i=>i.identifier));
+  const byKey=new Map((snapshot?.issues||[]).map(i=>[i.identifier,i]));
+  const groups=new Map();
+  for(const a of roster){
+    const ticket=a.assignment?.ticket;
+    if(!ticket||!isActiveAgent(a)||visible.has(ticket))continue;
+    const i=byKey.get(ticket);
+    if(project!=='All'&&(!i||i.project!==project))continue;
+    if(i?!matchesIssueSearch(i,query,roster.filter(r=>r.assignment?.ticket===ticket)):!matchesAgentSearch(a,query))continue;
+    if(!groups.has(ticket))groups.set(ticket,{ticket,issue:i||null,agents:[]});
+    groups.get(ticket).agents.push(a);
+  }
+  return [...groups.values()];
+}
 export function parseSnapshot(raw) {
   if (!raw) return null;
   const s=JSON.parse(raw);

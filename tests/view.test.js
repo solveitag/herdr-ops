@@ -30,7 +30,10 @@ const theme=new Proxy({},{get:(_,p)=>String(p)});
 function view({nativeLink=true,modName='engineering-ops',props=undefined,agentList=list,sharedState=new Map(),sharedAvailable=true,terminalList=[],localFiles=null}={}){
   const calls=[];let checking=true;
   const kit={View:class{},div:()=>element()};
-  const base={h_flex:()=>element('row'),v_flex:()=>element('column'),TextView:{markdown:(id,md)=>element('markdown').id(id).child(md)}};
+  const base={h_flex:()=>element('row'),v_flex:()=>element('column'),
+    InputState:{new:({value=''})=>{let current=value;const handlers={};return {value:()=>current,on:(event,fn)=>{handlers[event]=fn;},set_value:v=>{current=v;handlers.change?.({},cx);}};}},
+    Input:{new:state=>element('input').state(state)},
+    TextView:{markdown:(id,md)=>element('markdown').id(id).child(md)}};
   if(nativeLink) base.Link={new:id=>element('link').id(id)};
   const herdr={agents:()=>agentList,terminals:()=>terminalList,panes:()=>[{pane:'p1',branch:'main'}],appHome:()=>'/fabricated',readTextFile(path){if(localFiles)return localFiles.get(path)??null;throw new Error('Unexpected file read');},writeTextFile(path,value,expected){if(!localFiles)throw new Error('Unexpected file write');if((localFiles.get(path)??null)!==expected)throw new Error('Conflict');localFiles.set(path,value);},checking:()=>checking,theme:()=>theme,settings:()=>({dark:true}),commands:()=>[{name:'layout.resize'},{name:'pane.rename'}],run:(name,args)=>calls.push([name,args])};
   if(sharedAvailable){herdr.shared=key=>sharedState.get(key);herdr.setShared=(key,value)=>{sharedState.set(key,value);};}
@@ -48,6 +51,7 @@ function view({nativeLink=true,modName='engineering-ops',props=undefined,agentLi
   // Real native check mode never performs resize or file operations. The
   // callbacks below use a separate stub with checking disabled.
   checking=false;
+  instance.initSearch?.();
   return {instance,calls};
 }
 function flatten(el){
@@ -766,4 +770,56 @@ test('foreground worker acknowledgements are scoped and stale previous status ca
  files.set(prefix+'portable-github-status.json',JSON.stringify({...status,lastSuccessAt:'2020-01-01T00:00:00Z'}));
  v.refresh(cx);await drainJobs();assert.equal(v.githubWorker,null);
  assert.doesNotMatch(strings(v.render(cx)),/CI passed/);
+});
+
+test('board search drives both views, reveals matching review lanes and clears back to defaults',()=>{
+ const state=new Map(),terminalList=[{address:'t1',state:'live',labels:{'engineering-ops.ticket':'DEV-1'}}];
+ const {instance:board,calls}=view({sharedState:state,terminalList});
+ const {instance:rail}=view({modName:'engineering-ops-agents',sharedState:state,terminalList});
+ const url='https://linear.app/example/issue/DEV-1/example-issue';
+ for(const v of [board,rail])v.snapshot={...v.snapshot,issues:[{...issue,url},{...issue,identifier:'DEV-10',title:'Other issue',status:'Todo',statusType:'unstarted'}]};
+ let tree=board.render(cx);
+ assert.ok(id(tree,'ops-ticket-search'));
+ assert.ok(!id(tree,'issue-DEV-1'),'review stays hidden by default');
+ assert.ok(id(tree,'hidden-active-DEV-1'),'active review is surfaced without opening the review lane');
+ assert.equal(id(tree,'hidden-linear-link-DEV-1').props.href,url);
+ assert.equal(id(rail.render(cx),'agent-linear-link-t1').props.href,url);
+ board.searchInput.set_value('DEV-1');
+ tree=board.render(cx);
+ assert.equal(state.get(model.SEARCH_KEY),'DEV-1');
+ assert.ok(id(tree,'issue-DEV-1'));
+ assert.ok(!id(tree,'issue-DEV-10'));
+ assert.ok(!id(tree,'hidden-active-DEV-1'),'do not duplicate a visible card');
+ assert.equal(id(tree,'linear-link-DEV-1').props.href,url);
+ assert.match(strings(rail.render(cx)),/Agents \(1\/1\)/);
+ board.searchInput.set_value('DEV-10');
+ assert.ok(id(board.render(cx),'issue-DEV-10'));
+ assert.match(strings(rail.render(cx)),/No matching agents/);
+ click(board.render(cx),'ops-search-clear');
+ assert.equal(state.get(model.SEARCH_KEY),'');
+ assert.ok(id(board.render(cx),'hidden-active-DEV-1'));
+ assert.match(strings(rail.render(cx)),/Agents \(1\)/);
+ assert.deepEqual(calls,[]);
+});
+test('active completed tickets retain Done and explicit cache-missing assignments remain visible',()=>{
+ const terminalList=[{address:'t1',state:'live',labels:{'engineering-ops.ticket':'DEV-1'}}];
+ const {instance:board}=view({terminalList});
+ const {instance:rail}=view({modName:'engineering-ops-agents',terminalList});
+ const completed={...issue,status:'Done',statusType:'completed',completedAt:now};
+ board.snapshot={...board.snapshot,issues:[completed]};
+ rail.snapshot={...rail.snapshot,issues:[completed]};
+ assert.match(strings(id(board.render(cx),'issue-DEV-1')),/Agent active on completed ticket/);
+ assert.match(strings(rail.render(cx)),/Active agent on completed ticket/);
+ board.snapshot={...board.snapshot,issues:[]};
+ assert.match(strings(id(board.render(cx),'hidden-active-DEV-1')),/Not in Linear cache/);
+ assert.ok(!id(board.render(cx),'hidden-linear-link-DEV-1'));
+});
+test('search selects a matching narrow lane without leaving the default review pane open',()=>{
+ const {instance:board}=view();
+ board.width=760;
+ board.searchInput.set_value('DEV-1');
+ assert.ok(id(board.render(cx),'issue-DEV-1'));
+ assert.ok(id(board.render(cx),'lane-column-review'));
+ click(board.render(cx),'ops-search-clear');
+ assert.ok(!id(board.render(cx),'lane-column-review'));
 });

@@ -1,8 +1,10 @@
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
+import * as base from 'gpui-base';
+import * as kit from 'gpui-kit';
 import * as herdrApi from 'herdr';
 import { agents, panes, appHome, readTextFile, checking, run, theme, settings, commands } from 'herdr';
-import { trackedAgentRoster, describeTrackedContext, trackingState, liveTerminalRecords, reportedTicket, trackingIdentity, sameTrackingIdentity, trackingChoices, updateTracking, trackedTicket, TRACKING_KEY, laneFor, freshness, workerOnline, parseIntegrationConfig, parsePortableBoard, parseScopedWorker } from './model.js';
+import { trackedAgentRoster, describeTrackedContext, sharedSearch, matchesAgentSearch, linearIssueUrl, isActiveAgent, trackingState, liveTerminalRecords, reportedTicket, trackingIdentity, sameTrackingIdentity, trackingChoices, updateTracking, trackedTicket, TRACKING_KEY, laneFor, freshness, workerOnline, parseIntegrationConfig, parsePortableBoard, parseScopedWorker } from './model.js';
 
 // Solid semantic accents with separate dark/light foregrounds and surfaces.
 const PALETTE={
@@ -118,17 +120,31 @@ export default class AgentRail extends View {
             .child(text(i.project,t.dim,10))):[text('No tickets in this group',t.muted,11)])
       ]:[text('Current Linear data and a live agent are required. Reload the board or cancel.',t.muted,11).whitespace_normal()]);
   }
+  ticketLink(a,context,t,dark){
+    const identifier=a.assignment?.ticket;
+    const url=linearIssueUrl(this.snapshot,identifier);
+    if(!url)return badge(context.label,tone(context.tone,dark));
+    const Link=base.Link||kit.Link;
+    if(Link?.new){
+      const link=Link.new(`agent-linear-link-${a.address}`);
+      if(typeof link.href==='function')return link.href(url).text_size(11).child(identifier+' ↗');
+    }
+    const md=(base.TextView||kit.TextView)?.markdown?.(`agent-linear-link-${a.address}`,`[${identifier}](${url})`);
+    return md?.raw_html?md.raw_html(false):badge(context.label,tone(context.tone,dark));
+  }
   agentRail(roster,t,dark,linearCurrent,tracked){
     const active=roster.filter(a=>a.status==='working').length, blocked=roster.filter(a=>a.needsYou||a.decision).length, approvals=roster.filter(a=>a.needsYou?.approval).length, decisions=roster.filter(a=>a.decision).length;
+    const query=sharedSearch(herdrApi),filtered=roster.filter(a=>matchesAgentSearch(a,query));
     return v_flex().id('ops-agent-rail-root').size_full().bg(t.chrome).p(8).gap(6)
       .child(h_flex().h(28).flex_none().items_center().gap(5)
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child(`Agents (${roster.length})`))
+        .child(div().text_size(13).font_semibold().text_color(t.foreground).child(query?`Agents (${filtered.length}/${roster.length})`:`Agents (${roster.length})`))
         .child(div().flex_1()).child(button('ops-workspace-view','Workspace',false,t,()=>run('layout.select',{stack:this.stackId,child:'ops-workspace'}))))
       .child(h_flex().gap(5).flex_wrap().flex_none().items_center()
         .child(badge(`${active} working`,tone(active?'working':'backlog',dark))).child(badge(`${blocked} need you`,tone(blocked?'blocked':'backlog',dark))).children(approvals?[badge(`${approvals} approval${approvals===1?'':'s'}`,tone('blocked',dark))]:[]).children(decisions?[badge(`${decisions} decision${decisions===1?'':'s'}`,tone('review',dark))]:[]))
+      .children(query?[text('Filtered by board search',t.muted,10).flex_none()]:[])
       .children(this.layoutError||!tracked.available?[text(this.layoutError||tracked.error,t.blocked,10).whitespace_normal().flex_none()]:[])
       .child(v_flex().id('ops-agent-rail-scroll').flex_1().min_h(0).overflow_y_scrollbar().gap(6)
-        .children(roster.length?roster.map(a=>{
+        .children(filtered.length?filtered.map(a=>{
           const c=agentTone(a.status,dark), context=describeTrackedContext(a,linearCurrent);
           return v_flex().id(`ops-agent-${a.address}`).w_full().min_w(0).flex_none().gap(4).p(6).rounded(6).border(1)
             .border_color(a.needsYou?c.ink:a.decision?tone('review',dark).ink:a.focused?t.accent:t.border)
@@ -138,13 +154,14 @@ export default class AgentRail extends View {
               .child(dot(c.ink))
               .child(div().flex_1().min_w(0).child(div().text_size(12).font_semibold().text_color(t.foreground).whitespace_normal().child(a.displayName)))
               .child(text(a.needsYou?.label||a.status||'unknown',c.ink,10).flex_none()))
-            .child(h_flex().gap(4).items_center().flex_wrap().child(badge(context.label,tone(context.tone,dark))).child(text(a.program,t.dim,10)).child(div().flex_1())
+            .child(h_flex().gap(4).items_center().flex_wrap().child(this.ticketLink(a,context,t,dark)).child(text(a.program,t.dim,10)).child(div().flex_1())
               .children(tracked.available&&a.canTrack?[button(`ops-set-ticket-${a.address}`,a.assignment?'Change':'Set ticket',false,t,(_,cx)=>this.chooseTicket(a,cx)).h(22).px(5)]:[]))
             .child(v_flex().id(`ops-agent-detail-${a.address}`).w_full().min_w(0).gap(3).cursor_pointer().on_click(()=>this.focus(a.address))
               .child(text(context.detail,t.muted,11).whitespace_normal())
+              .children(a.issueStatusType==='completed'&&isActiveAgent(a)?[text('Active agent on completed ticket',tone('review',dark).ink,10).whitespace_normal()]:[])
               .children(a.needsYou?[text(a.needsYou.detail,c.ink,10).whitespace_normal()]:[])
               .children(a.decision?[h_flex().gap(4).flex_wrap().child(badge('Decision needed',tone('review',dark))).child(text('Open to review',t.muted,10))]:[]));
-        }):[text('No live agents',t.muted,11)]))
+        }):[text(query?'No matching agents':'No live agents',t.muted,11)]))
       .child(text('Right-click an agent to name its pane',t.dim,10).whitespace_normal().flex_none());
   }
   render(){

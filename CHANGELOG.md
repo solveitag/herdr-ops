@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.3.1-rc.1 (unreleased)
+
+- Add shared local search by ticket identifier, title, project, status or agent name. Matching Backlog and In Review cards are visible during search. Older completions can be found within the existing cache window.
+- Open a known ticket in Linear from the board or agent sidebar using its validated provider URL. Existing snapshots gain links after a sync with the updated foreground worker. Demo records and missing URLs are not linked.
+- Prioritize active assignments in board columns. Show explicit active assignments outside the visible columns in a compact row, including tickets absent from the current cache when All projects is selected. Highlight active agents whose ticket is completed.
+- Keep project scope, read-only integration behavior, and the existing polling intervals unchanged. Clearing search restores the default board layout.
+
+Native desktop acceptance and full-window fictional demo screenshot are pending.
+
 ## 0.3.0 (initial beta)
 
 - Refresh the board and agent sidebar from local snapshots every 10 seconds. Default provider polling remains 120 seconds for Linear and 180 seconds for GitHub.

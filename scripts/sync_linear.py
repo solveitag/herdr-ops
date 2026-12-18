@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only Linear GraphQL sync. Local cache only; no dependencies or mutations."""
-import datetime as dt, json, os, pathlib, sys, tempfile, urllib.request, urllib.error
+import datetime as dt, json, os, pathlib, re, sys, tempfile, urllib.request, urllib.error
 from contextlib import contextmanager
 import getpass
 import warnings
@@ -8,7 +8,7 @@ import warnings
 ENDPOINT = 'https://api.linear.app/graphql'
 QUERY = '''query EngineeringOps($filter: IssueFilter!, $after: String) {
   issues(first: 100, after: $after, filter: $filter, orderBy: updatedAt) {
-    nodes { identifier title priority updatedAt completedAt state {name type} project {id name} team {id key} }
+    nodes { identifier title url priority updatedAt completedAt state {name type} project {id name} team {id key} }
     pageInfo {hasNextPage endCursor}
   }
 }'''
@@ -92,7 +92,10 @@ def snapshot(token, team, projects, page_fn=request_page, now=None, *, team_id=N
             source_team=n.get('team') or {}
             if source_team.get('id')!=team_id or source_team.get('key')!=team or (n.get('project') or {}).get('id')!=project_ids[project]:
                 raise SyncError('Linear response scope mismatch; no cache written')
+        url=n.get('url')
+        match=re.fullmatch(r'https://linear\.app/[A-Za-z0-9_-]+/issue/([A-Z][A-Z0-9]{1,11}-[0-9]+)(?:/[A-Za-z0-9_-]+)?',url) if isinstance(url,str) and len(url)<=2048 else None
         result[identifier]={'identifier':identifier,'title':str(n['title'])[:240], 'priority':n['priority'], 'updatedAt':n['updatedAt'], 'completedAt':n.get('completedAt'), 'status':state.get('name',''), 'statusType':state.get('type',''), 'project':project}
+        if match and match.group(1)==identifier: result[identifier]['url']=url
     return {'version':1,'source':'linear','team':team,'projects':projects,'fetchedAt':iso(now),'issues':list(result.values())}
 
 

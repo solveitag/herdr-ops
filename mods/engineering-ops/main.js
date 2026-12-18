@@ -4,7 +4,7 @@ import * as base from 'gpui-base';
 import { h_flex, v_flex } from 'gpui-base';
 import * as herdrApi from 'herdr';
 import { agents, panes, appHome, readTextFile, writeTextFile, checking, run, theme, settings, commands } from 'herdr';
-import { laneFor, matchTrackedAgents, trackedAgentRoster, trackingState, liveTerminalRecords, visibleBoardLanes, filterIssues, freshness, attentionGroups, workerOnline, syncHealth, githubFreshness, visiblePRs, matchPRs, checkBadge, prCardBadge, PR_FILTERS, filterPRs, prCounts, prFilterNeedsLive, SPLIT_PRESETS, parseIntegrationConfig, parseLinearCatalog, catalogCurrent, selectedConfig, parsePortableBoard, parseGithubCatalog, withGithubMapping, parsePortableGithub, parseScopedWorker, sameScope } from './model.js';
+import { laneFor, SEARCH_KEY, normalizeSearch, sharedSearch, searchedIssues, hiddenActiveTickets, isActiveAgent, linearIssueUrl, matchTrackedAgents, trackedAgentRoster, trackingState, liveTerminalRecords, visibleBoardLanes, filterIssues, freshness, attentionGroups, workerOnline, syncHealth, githubFreshness, visiblePRs, matchPRs, checkBadge, prCardBadge, PR_FILTERS, filterPRs, prCounts, prFilterNeedsLive, SPLIT_PRESETS, parseIntegrationConfig, parseLinearCatalog, catalogCurrent, selectedConfig, parsePortableBoard, parseGithubCatalog, withGithubMapping, parsePortableGithub, parseScopedWorker, sameScope } from './model.js';
 
 // Solid semantic accents with separate dark/light foregrounds and surfaces.
 const PALETTE={
@@ -43,10 +43,49 @@ export default class EngineeringOps extends View {
     this.snapshot=null; this.error=''; this.loading=false; this.refreshEpoch=0; this.project='All'; this.mode='board'; this.lane='working'; this.width=1200; this.showBacklog=false; this.showReview=false;
     this.worker=null; this.githubWorker=null; this.workerStatusError=false; this.githubStatusError=false; this.githubSnapshot=null; this.githubError=''; this.prTicket=null; this.prNumber=null; this.prFilter='all'; this.layoutError=''; this.pending=null; this.requestError='';  this.visibleSync='';
     this.config=null;this.activeRaw=null;this.catalog=null;this.catalogRaw=null;this.configRaw=null;
+    this.searchInput=null;this.searchError='';
     this.integrationError='';this.integrationNote='';this.setupLoading=false;this.setupSaving=false;this.draftTeam=null;this.draftProjects=[];this.setupPrevious=null;this.githubCatalog=null;this.githubCatalogRaw=null;this.draftGithub=undefined;
     if (checking()) return;
+    this.initSearch();
     cx.timer.every(10000,cx=>this.refresh(cx));
     this.refresh(cx);
+  }
+  initSearch(){
+    if(!base.InputState?.new||!base.Input?.new)return;
+    this.searchInput=base.InputState.new({placeholder:'Search tickets or agents',value:sharedSearch(herdrApi)});
+    this.searchInput.on('change',(_,cx)=>this.setSearch(this.searchInput.value(),cx));
+  }
+  setSearch(value,cx){
+    const query=normalizeSearch(value);
+    try{
+      if(typeof herdrApi.setShared!=='function')throw new Error('Unavailable');
+      if(query!==sharedSearch(herdrApi))herdrApi.setShared(SEARCH_KEY,query);
+      this.searchError='';
+    }catch(_){this.searchError='Local search unavailable';}
+    cx.notify();
+  }
+  clearSearch(cx){
+    this.searchInput?.set_value('');
+    this.setSearch('',cx);
+  }
+  ticketLink(identifier,id,t){
+    const url=linearIssueUrl(this.snapshot,identifier);
+    if(!url)return text(identifier,t.accent,11);
+    const Link=base.Link||kit.Link;
+    if(Link?.new){
+      const link=Link.new(id);
+      if(typeof link.href==='function')return link.href(url).text_size(11).child(identifier+' ↗');
+    }
+    const md=(base.TextView||kit.TextView)?.markdown?.(id,`[${identifier}](${url})`);
+    return md?.raw_html?md.raw_html(false):text(identifier,t.accent,11);
+  }
+  hiddenActiveRow(groups,t,dark,linearCurrent){
+    return toolbarRow('ops-hidden-active',h_flex().items_center().gap(6)
+      .child(text('Active outside visible columns',t.muted,11).flex_none())
+      .children(groups.map(({ticket,issue,agents})=>h_flex().id(`hidden-active-${ticket}`).gap(5).items_center().rounded(5).bg(t.surface).border(1).border_color(t.border).px(7).h(28).flex_none()
+        .child(this.ticketLink(ticket,`hidden-linear-link-${ticket}`,t))
+        .child(badge(issue?(linearCurrent?'':'Cached: ')+issue.status:'Not in Linear cache',tone(issue&&laneFor(issue)||'backlog',dark)))
+        .children(agents.map(a=>button(`hidden-focus-${a.address}`,a.displayName,false,t,()=>this.focus(a.address)))))));
   }
   refresh(cx) {
     if(this.loading||this.setupSaving||checking())return;
@@ -413,9 +452,10 @@ export default class EngineeringOps extends View {
     const needsCoverage=laneFor(i)==='working'||laneFor(i)==='review';
     const meta=[this.project==='All'?i.project:null,aList.length||needsCoverage?status:null].filter(Boolean).join(' · ');
     let card=v_flex().id(`issue-${i.identifier}`).w_full().min_w(0).gap(3).p(5).rounded(6).border(1).border_color(state==='blocked'?c.ink:decisions?tone('review',dark).ink:t.border).bg(t.surface).flex_none()
-      .child(h_flex().gap(6).items_center().child(text(i.identifier,t.accent,11)).child(div().flex_1()).child(badge(priorityLabel[i.priority]||'No priority',tone(priorityTone[i.priority],dark))))
+      .child(h_flex().gap(6).items_center().child(this.ticketLink(i.identifier,`linear-link-${i.identifier}`,t)).child(div().flex_1()).child(badge(priorityLabel[i.priority]||'No priority',tone(priorityTone[i.priority],dark))))
       .child(div().text_size(12).font_semibold().text_color(t.foreground).w_full().min_w(0).whitespace_normal().child(i.title))
       .children(meta?[h_flex().gap(4).items_center().min_w(0).children(aList.length||needsCoverage?[dot(aList.length?c.ink:t.idle)]:[]).child(text(meta,aList.length?c.ink:t.muted,10).truncate())]:[]);
+    if(i.statusType==='completed'&&aList.some(a=>isActiveAgent(names.get(a.address))))card=card.child(badge('Agent active on completed ticket',tone('review',dark)));
     const approvals=aList.filter(a=>names.get(a.address)?.needsYou?.approval).length;
     if(approvals||decisions) card=card.child(h_flex().items_center().gap(4).flex_wrap()
       .children(approvals?[badge(approvals===1?'Approval requested':`${approvals} approvals requested`,tone('blocked',dark))]:[])
@@ -444,15 +484,21 @@ export default class EngineeringOps extends View {
   render(cx){
     const t=theme(); const dark=settings().dark; const list=agents(); const paneList=panes(); const tracked=trackingState(herdrApi); const terminals=liveTerminalRecords(herdrApi); const matches=matchTrackedAgents(list,tracked.state,terminals);
     const roster=trackedAgentRoster(list,this.snapshot,paneList,tracked.state,terminals);const names=new Map(roster.map(a=>[a.address,a]));
-    const scoped=filterIssues(this.snapshot,this.project);const gh=githubFreshness(this.githubSnapshot,this.githubWorker,this.githubError);const prs=visiblePRs(this.githubSnapshot,this.project);const sync=freshness(this.snapshot);
+    const query=sharedSearch(herdrApi);const scoped=filterIssues(this.snapshot,this.project);const boardIssues=searchedIssues(this.snapshot,this.project,query,roster);const gh=githubFreshness(this.githubSnapshot,this.githubWorker,this.githubError);const prs=visiblePRs(this.githubSnapshot,this.project);const sync=freshness(this.snapshot);
     const githubInScope=Boolean(this.config?.github&&(this.project==='All'||this.project===this.config.github.project));
     const ghCounts=prCounts(prs,gh.stale||!this.githubSnapshot||!githubInScope);
     const linearCurrent=Boolean(this.snapshot)&&!sync.stale&&!this.error&&this.snapshot?.source==='linear'&&workerOnline(this.worker)&&this.worker?.phase==='idle';
     const {actionable:inbox,coverage}=attentionGroups(scoped,list,matches,linearCurrent,prs,gh.stale,terminals);
-    const reviewCount=linearCurrent?scoped.filter(i=>laneFor(i)==='review').length:null;
-    const backlogCount=scoped.filter(i=>laneFor(i)==='backlog').length;
-    const lanes=visibleBoardLanes({showBacklog:this.showBacklog,showReview:this.showReview});
-    const activeLane=lanes.find(l=>l.key===this.lane)||lanes.find(l=>l.key==='working');
+    const reviewCount=linearCurrent?boardIssues.filter(i=>laneFor(i)==='review').length:null;
+    const backlogCount=boardIssues.filter(i=>laneFor(i)==='backlog').length;
+    const lanes=visibleBoardLanes({
+      showBacklog:this.showBacklog||Boolean(query&&backlogCount),
+      showReview:this.showReview||Boolean(query&&boardIssues.some(i=>laneFor(i)==='review'))
+    }).map(l=>query&&l.key==='done'?{...l,label:'Done · cached'}:l);
+    const selectedLane=lanes.find(l=>l.key===this.lane)||lanes.find(l=>l.key==='working');
+    const activeLane=query&&!boardIssues.some(i=>laneFor(i)===selectedLane.key)?lanes.find(l=>boardIssues.some(i=>laneFor(i)===l.key))||selectedLane:selectedLane;
+    const visibleKeys=this.width<1040?[activeLane.key]:lanes.map(l=>l.key);
+    const hiddenActive=hiddenActiveTickets(this.snapshot,this.project,roster,boardIssues.filter(i=>visibleKeys.includes(laneFor(i))),query);
     const toggleBacklog=button('ops-toggle-backlog',`${this.showBacklog?'Hide':'Show'} backlog (${backlogCount})`,this.showBacklog,t,(_,cx)=>{
       this.showBacklog=!this.showBacklog;
       if(this.width<1040&&this.showBacklog) this.lane='backlog';
@@ -497,22 +543,26 @@ export default class EngineeringOps extends View {
     ];
     const presets=SPLIT_PRESETS.map(p=>button(`ops-size-${p.key}`,p.label,false,t,(_,cx)=>this.resizeSplit(p,cx)));
     const projects=this.mode==='integrations'?[button('ops-catalog-reload','Reload catalog',false,t,(_,cx)=>{if(!this.setupSaving)this.openIntegrations(cx);})]:this.mode==='health'?[text('All integrations',t.muted,11).flex_none()]:['All',...(this.config?.linear.projects||[])].map((p,idx)=>button(`project-${idx}`,p,this.project===p,t,(_,cx)=>{this.project=p;this.prTicket=null;this.prNumber=null;this.prFilter='all';cx.notify();}));
-    const backlog=this.mode==='board'&&this.snapshot?[toggleBacklog]:[];
-    const reviews=this.mode==='health'||this.mode==='integrations'?[]:[reviewControl];
+    const backlog=this.mode==='board'&&this.snapshot&&!query?[toggleBacklog]:[];
+    const reviews=this.mode==='health'||this.mode==='integrations'||(this.mode==='board'&&query)?[]:[reviewControl];
     const ci=this.mode==='health'||this.mode==='integrations'?[]:[ciStatus];
     const reload=button('ops-refresh',syncing?'Refreshing…':this.requestError?'Reload failed':workerOnline(this.worker)||workerOnline(this.githubWorker)?'Reload':'Refresh view',syncing,t,(_,cx)=>this.requestSync(cx));
     const integrationButton=button('ops-integrations','Integrations',this.mode==='integrations',t,(_,cx)=>this.openIntegrations(cx));
     const settingsButton=button('ops-settings','⚙ Settings',false,t,()=>run('app.settings',{}));
+    const searchControls=this.mode==='board'?[
+      ...(this.searchInput?[base.Input.new(this.searchInput).id('ops-ticket-search').w(220).h(28).flex_none()]:[]),
+      ...(query?[button('ops-search-clear','Clear',false,t,(_,cx)=>this.clearSearch(cx)),text(`${boardIssues.length} tickets`,t.muted,11).flex_none()]:[])
+    ]:[];
     const row=()=>h_flex().items_center().gap(6);
     const header=this.width>=1200?[
       toolbarRow('ops-title-row',row().child(title).children(nav).child(div().flex_1()).children(agentStatus).children(presets).child(integrationButton).child(settingsButton)),
-      toolbarRow('ops-project-row',row().children(projects).children(backlog).children(reviews).child(div().flex_1()).children(ci).child(linearStatus).child(githubStatus).child(reload))
+      toolbarRow('ops-project-row',row().children(searchControls).children(projects).children(backlog).children(reviews).child(div().flex_1()).children(ci).child(linearStatus).child(githubStatus).child(reload))
     ]:[
       toolbarRow('ops-title-row',row().child(title).child(div().flex_1()).children(presets).child(linearStatus)),
       toolbarRow('ops-nav-row',row().children(nav).child(div().flex_1()).children(agentStatus).child(reload).child(integrationButton).child(settingsButton)),
-      toolbarRow('ops-project-row',row().children(projects).children(backlog).child(div().flex_1()).children(reviews).children(ci).child(githubStatus))
+      toolbarRow('ops-project-row',row().children(searchControls).children(projects).children(backlog).child(div().flex_1()).children(reviews).children(ci).child(githubStatus))
     ];
-    const root=v_flex().id('engineering-ops-root').on_size_change((size,cx)=>{if(this.width!==size.width){this.width=size.width;cx.notify();}}).size_full().bg(t.chrome).gap(6).p(9).children(header);
+    const root=v_flex().id('engineering-ops-root').on_size_change((size,cx)=>{if(this.width!==size.width){this.width=size.width;cx.notify();}}).size_full().bg(t.chrome).gap(6).p(9).children(header).children(this.mode==='board'&&this.searchError?[text(this.searchError,t.blocked,10).flex_none()]:[]).children(this.mode==='board'&&hiddenActive.length?[this.hiddenActiveRow(hiddenActive,t,dark,linearCurrent)]:[]);
     let body;
     if(this.mode==='integrations'){
       body=this.integrationsPanel(t,dark);
@@ -538,10 +588,10 @@ export default class EngineeringOps extends View {
       body=v_flex().flex_1().justify_center().items_center().gap(8).child(text(this.error||(this.config?'Awaiting a snapshot':'Choose your Linear team and projects'),t.foreground,14)).child(button('ops-open-setup','Integrations',false,t,(_,cx)=>this.openIntegrations(cx)));
     } else if(this.width<1040){
       body=v_flex().flex_1().min_h(0).gap(8)
-        .child(toolbarRow('ops-lane-picker',h_flex().items_center().gap(5).children(lanes.map(l=>button(`lane-${l.key}`,`${l.label} (${l.key==='review'&&reviewCount===null?'unknown':scoped.filter(i=>laneFor(i)===l.key).length})`,activeLane.key===l.key,t,(_,cx)=>{this.lane=l.key;cx.notify();})))))
-        .child(h_flex().flex_1().min_h(0).child(this.laneColumn(activeLane,scoped,matches,t,dark,names,linearCurrent)));
+        .child(toolbarRow('ops-lane-picker',h_flex().items_center().gap(5).children(lanes.map(l=>button(`lane-${l.key}`,`${l.label} (${l.key==='review'&&reviewCount===null?'unknown':boardIssues.filter(i=>laneFor(i)===l.key).length})`,activeLane.key===l.key,t,(_,cx)=>{this.lane=l.key;cx.notify();})))))
+        .child(h_flex().flex_1().min_h(0).child(this.laneColumn(activeLane,boardIssues,matches,t,dark,names,linearCurrent)));
     } else {
-      body=h_flex().flex_1().min_h(0).gap(8).children(lanes.map(l=>this.laneColumn(l,scoped,matches,t,dark,names,linearCurrent)));
+      body=h_flex().flex_1().min_h(0).gap(8).children(lanes.map(l=>this.laneColumn(l,boardIssues,matches,t,dark,names,linearCurrent)));
     }
     return root.children(this.layoutError?[text(this.layoutError,t.blocked,10).flex_none()]:[]).child(body);
   }
