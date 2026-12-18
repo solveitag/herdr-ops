@@ -45,58 +45,63 @@ export default class EngineeringOps extends View {
     this.config=null;this.activeRaw=null;this.catalog=null;this.catalogRaw=null;this.configRaw=null;
     this.integrationError='';this.integrationNote='';this.setupLoading=false;this.setupSaving=false;this.draftTeam=null;this.draftProjects=[];this.setupPrevious=null;this.githubCatalog=null;this.githubCatalogRaw=null;this.draftGithub=undefined;
     if (checking()) return;
-    this.refresh(cx);
     cx.timer.every(3000,cx=>this.refresh(cx));
+    this.refresh(cx);
   }
   refresh(cx) {
     if(this.loading||this.setupSaving||checking())return;
     this.loading=true;
     const epoch=++this.refreshEpoch;
-    cx.spawn(async cx=>{
-      const dir=`${appHome()}/data/engineering-ops`;
-      let config=null,raw=null,board=null,github=null,linear=null,ghWorker=null;
-      let linearError='',githubError='',linearStatusError=false,githubStatusError=false;
-      try {
-        raw=await readTextFile(`${dir}/integration-config.json`);
-        config=parseIntegrationConfig(raw);
-        if(config){
-          try{board=parsePortableBoard(await readTextFile(`${dir}/portable-board.json`),config);}
-          catch(_){linearError='Snapshot does not match selected projects';}
-          try{linear=parseScopedWorker(await readTextFile(`${dir}/portable-linear-status.json`),config,board);}
-          catch(_){linearStatusError=true;}
-          if(config.github){
-            try{github=parsePortableGithub(await readTextFile(`${dir}/portable-github.json`),config);}
-            catch(_){githubError='GitHub snapshot does not match selected mapping';}
-            try{ghWorker=parseScopedWorker(await readTextFile(`${dir}/portable-github-status.json`),config,github);}
-            catch(_){githubStatusError=true;}
+    try{
+      cx.spawn(async cx=>{
+        const dir=`${appHome()}/data/engineering-ops`;
+        let config=null,raw=null,board=null,github=null,linear=null,ghWorker=null;
+        let linearError='',githubError='',linearStatusError=false,githubStatusError=false;
+        try {
+          raw=await readTextFile(`${dir}/integration-config.json`);
+          config=parseIntegrationConfig(raw);
+          if(config){
+            try{board=parsePortableBoard(await readTextFile(`${dir}/portable-board.json`),config);}
+            catch(_){linearError='Snapshot does not match selected projects';}
+            try{linear=parseScopedWorker(await readTextFile(`${dir}/portable-linear-status.json`),config,board);}
+            catch(_){linearStatusError=true;}
+            if(config.github){
+              try{github=parsePortableGithub(await readTextFile(`${dir}/portable-github.json`),config);}
+              catch(_){githubError='GitHub snapshot does not match selected mapping';}
+              try{ghWorker=parseScopedWorker(await readTextFile(`${dir}/portable-github-status.json`),config,github);}
+              catch(_){githubStatusError=true;}
+            }
+            if(await readTextFile(`${dir}/integration-config.json`)!==raw)throw new Error('Scope changed');
           }
-          if(await readTextFile(`${dir}/integration-config.json`)!==raw)throw new Error('Scope changed');
+        }catch(_){
+          config=null;raw=null;board=null;github=null;linear=null;ghWorker=null;
+          linearError='Configuration unavailable or changed';githubError=linearError;
         }
-      }catch(_){
-        config=null;raw=null;board=null;github=null;linear=null;ghWorker=null;
-        linearError='Configuration unavailable or changed';githubError=linearError;
-      }
-      // Saving preferences may supersede this read. Never publish old-scope
-      // data or clear the loading flag of a newer refresh.
-      if(epoch!==this.refreshEpoch)return;
-      if(!sameScope(this.config,config)){
-        this.pending=null;this.requestError='';this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';
-      }
-      this.config=config;this.activeRaw=raw;this.snapshot=board;this.githubSnapshot=github;
-      this.worker=linear;this.githubWorker=ghWorker;this.error=linearError;this.githubError=githubError;
-      this.workerStatusError=linearStatusError;this.githubStatusError=githubStatusError;
-      if(this.pending?.targets){
-        for(const [key,worker] of [['linear',linear],['github',ghWorker]]){
-          if(this.pending.targets.includes(key)&&worker?.requestId===this.pending.id&&worker.phase!=='syncing'){
-            if(worker.phase!=='idle')this.requestError='Refresh reported an error; see Sync health';
-            this.pending.targets=this.pending.targets.filter(k=>k!==key);
+        // Saving preferences may supersede this read. Never publish old-scope
+        // data or clear the loading flag of a newer refresh.
+        if(epoch!==this.refreshEpoch)return;
+        if(!sameScope(this.config,config)){
+          this.pending=null;this.requestError='';this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';
+        }
+        this.config=config;this.activeRaw=raw;this.snapshot=board;this.githubSnapshot=github;
+        this.worker=linear;this.githubWorker=ghWorker;this.error=linearError;this.githubError=githubError;
+        this.workerStatusError=linearStatusError;this.githubStatusError=githubStatusError;
+        if(this.pending?.targets){
+          for(const [key,worker] of [['linear',linear],['github',ghWorker]]){
+            if(this.pending.targets.includes(key)&&worker?.requestId===this.pending.id&&worker.phase!=='syncing'){
+              if(worker.phase!=='idle')this.requestError='Refresh reported an error; see Sync health';
+              this.pending.targets=this.pending.targets.filter(k=>k!==key);
+            }
           }
+          if(!this.pending.targets.length)this.pending=null;
+          else if(Date.now()-this.pending.started>180000){this.requestError='Refresh not confirmed';this.pending=null;}
         }
-        if(!this.pending.targets.length)this.pending=null;
-        else if(Date.now()-this.pending.started>180000){this.requestError='Refresh not confirmed';this.pending=null;}
-      }
-      this.loading=false;cx.notify();
-    });
+        this.loading=false;cx.notify();
+      });
+    }catch(_){
+      this.loading=false;this.error='Unable to refresh local snapshots';
+      this.githubError=this.error;cx.notify();
+    }
   }
   health(now=Date.now()){
     const describe=(source,configured,snapshot,worker,error,statusError)=>{
@@ -149,7 +154,8 @@ export default class EngineeringOps extends View {
         if(await readTextFile(`${dir}/integration-config.json`)!==raw||!sameScope(config,this.config))throw new Error('Scope changed');
         await writeTextFile(path,JSON.stringify({version:1,scope:config,id,createdAt:new Date(started).toISOString()}),expected);
       }catch(_){this.pending=null;this.requestError='Unable to request sync. Try again.';}
-      this.refresh(cx);cx.notify();
+      // The regular timer reads worker acknowledgements. Do not launch a nested refresh.
+      cx.notify();
     });
   }
   openIntegrations(cx){
@@ -176,7 +182,7 @@ export default class EngineeringOps extends View {
       this.setupLoading=false;cx.notify();
     });
   }
-  async saveIntegrations(cx){
+  saveIntegrations(cx){
     if(checking()||this.setupSaving||this.setupLoading) return;
     if(this.pending){this.integrationError='Wait for the current refresh before saving.';cx.notify();return;}
     this.setupSaving=true;
@@ -184,28 +190,37 @@ export default class EngineeringOps extends View {
     // in-flight read; the compare-and-write checks below still protect setup.
     ++this.refreshEpoch;this.loading=false;
     this.integrationError='';this.integrationNote='';cx.notify();
+    // The click context expires at the end of the synchronous event. Use
+    // the task context for all asynchronous work and notifications.
     try{
-      const dir=`${appHome()}/data/engineering-ops`,path=`${dir}/integration-config.json`;
-      // Require the same reviewed catalog and config, including missing-file state.
-      const current=await readTextFile(path);
-      const catalog=await readTextFile(`${dir}/linear-catalog.json`);
-      if(current!==this.configRaw||catalog!==this.catalogRaw) throw new Error('Setup changed');
-      let next=selectedConfig(parseLinearCatalog(catalog),this.draftTeam,this.draftProjects,parseIntegrationConfig(current));
-      if(this.draftGithub===null)next=withGithubMapping(next,null,null);
-      else if(this.draftGithub!==undefined){
-        const ghCatalog=await readTextFile(`${dir}/github-catalog.json`);
-        if(ghCatalog!==this.githubCatalogRaw)throw new Error('GitHub catalog changed');
-        next=withGithubMapping(next,parseGithubCatalog(ghCatalog),this.draftGithub);
-      }
-      const payload=JSON.stringify(next);
-      await writeTextFile(path,payload,current);
-      if(await readTextFile(path)!==payload) throw new Error('Save not confirmed');
-      this.configRaw=payload;this.config=next;this.setupPrevious=next;this.draftGithub=undefined;
-      this.snapshot=null;this.githubSnapshot=null;this.worker=null;this.githubWorker=null;this.pending=null;
-      this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';
-      this.integrationNote='Preferences saved. Refresh the portable snapshot to load these projects.';
-    }catch(_){this.integrationError='Preferences not confirmed. Reopen Integrations and check the selection.';}
-    this.setupSaving=false;this.refresh(cx,true);cx.notify();
+      return cx.spawn(async cx=>{
+        try{
+          const dir=`${appHome()}/data/engineering-ops`,path=`${dir}/integration-config.json`;
+          // Require the same reviewed catalog and config, including missing-file state.
+          const current=await readTextFile(path);
+          const catalog=await readTextFile(`${dir}/linear-catalog.json`);
+          if(current!==this.configRaw||catalog!==this.catalogRaw) throw new Error('Setup changed');
+          let next=selectedConfig(parseLinearCatalog(catalog),this.draftTeam,this.draftProjects,parseIntegrationConfig(current));
+          if(this.draftGithub===null)next=withGithubMapping(next,null,null);
+          else if(this.draftGithub!==undefined){
+            const ghCatalog=await readTextFile(`${dir}/github-catalog.json`);
+            if(ghCatalog!==this.githubCatalogRaw)throw new Error('GitHub catalog changed');
+            next=withGithubMapping(next,parseGithubCatalog(ghCatalog),this.draftGithub);
+          }
+          const payload=JSON.stringify(next);
+          await writeTextFile(path,payload,current);
+          if(await readTextFile(path)!==payload) throw new Error('Save not confirmed');
+          this.configRaw=payload;this.config=next;this.setupPrevious=next;this.draftGithub=undefined;
+          this.snapshot=null;this.githubSnapshot=null;this.worker=null;this.githubWorker=null;this.pending=null;
+          this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';
+          this.integrationNote='Preferences saved. Refresh the portable snapshot to load these projects.';
+        }catch(_){this.integrationError='Preferences not confirmed. Reopen Integrations and check the selection.';}
+        this.setupSaving=false;cx.notify();
+      });
+    }catch(_){
+      this.setupSaving=false;this.integrationError='Unable to start preference save. Try again.';cx.notify();
+    }
+    // The periodic refresh uses its own live timer context.
   }
   integrationsPanel(t,dark){
     const team=this.catalog?.teams.find(x=>x.key===this.draftTeam);
