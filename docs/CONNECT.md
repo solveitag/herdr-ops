@@ -1,8 +1,8 @@
 # Connect Linear and GitHub
 
-Complete the credential-free demo and native checks first. Live provider synchronization in this candidate has not yet been verified end to end. Use a dedicated test team/repository, where you have permission to access the data, before relying on the board for operational decisions.
+Complete the credential-free demo and native checks first. Live synchronization has been exercised on Windows with WSL foreground workers. Use a dedicated test team/repository, where you have permission to access the data, before relying on the board for operational decisions.
 
-The scripts use the providers' read-only GraphQL queries. They do not change provider-side permissions; the operator must restrict the credentials appropriately. Enter tokens only at the hidden prompt in an interactive terminal. Never place them in arguments, preferences, a screenshot, a PR, or an environment/config file for this project. If hidden input is unavailable, the script stops without reading a token. Use an interactive terminal that supports hidden input.
+The scripts use the providers' read-only GraphQL queries. They do not change provider-side permissions; the operator must restrict the credentials appropriately. Enter tokens only at the hidden prompt in an interactive terminal. Never place them in arguments, preferences, a screenshot, a PR, or an environment/config file for this project.
 
 ## Linear
 
@@ -48,6 +48,6 @@ python3 scripts/portable_linear.py --home /path/to/app-home watch
 python3 scripts/portable_github.py --home /path/to/app-home watch
 ```
 
-Default intervals are 120 and 180 seconds respectively. Keep the terminals open. Stop using Ctrl+C. The UI's **Reload** asks an online worker to refresh; **Refresh view** rereads the local cache when no worker is online. Changing integration preferences stops the old scope's polling; restart it explicitly for the new selection. There is no service or automatic startup.
+Default provider intervals are 120 and 180 seconds respectively. The board and agent sidebar reread local snapshots every 10 seconds. Keep the terminals open. Stop using Ctrl+C. The UI's **Reload** asks an online worker to refresh; **Refresh view** rereads the local cache when no worker is online. Changing integration preferences stops the old scope's polling; restart it explicitly for the new selection. There is no service or automatic startup.
 
 Use `py` rather than `python3` in Windows PowerShell. The credential remains in the worker process memory while running. Local snapshots contain real ticket titles, PR metadata and selected scope; protect your app home and never commit or attach those snapshots.
