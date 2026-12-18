@@ -408,3 +408,50 @@ test('worker must match exact configured scope and successful snapshot timestamp
  assert.equal(parse({...status,phase:'error'}).phase,'error');
  assert.throws(()=>parseGithubSnapshot(JSON.stringify(github([]))),/scope required/);
 });
+
+import {searchedIssues, hiddenActiveTickets, matchesAgentSearch, linearIssueUrl, sharedSearch, SEARCH_KEY} from '../mods/engineering-ops/model.js';
+test('search includes hidden lanes and older cached completions, with exact complete ticket IDs',()=>{
+ const rows=[issue('DEV-1','In Review','started',{title:'Improve widget'}),issue('DEV-10','Todo','unstarted',{title:'Widget followup'}),issue('DEV-2','Done','completed',{completedAt:'2026-12-01T00:00:00Z',title:'Older work'}),issue('DEV-3','Todo','unstarted',{project:'Project Harbor',title:'Widget'})];
+ const r=[{assignment:{ticket:'DEV-1'},displayName:'Review Agent',status:'working'}];
+ const s=snapshot(rows);
+ assert.deepEqual(searchedIssues(s,'All','dev-1',r,now).map(i=>i.identifier),['DEV-1']);
+ assert.deepEqual(searchedIssues(s,'Project Nimbus','widget',r,now).map(i=>i.identifier),['DEV-1','DEV-10']);
+ assert.deepEqual(searchedIssues(s,'All','older',r,now).map(i=>i.identifier),['DEV-2']);
+ assert.deepEqual(searchedIssues(s,'All','review agent',r,now).map(i=>i.identifier),['DEV-1']);
+ assert.equal(matchesAgentSearch({...r[0],issueTitle:'Improve widget'},'widget'),true);
+ assert.equal(matchesAgentSearch({...r[0],issueTitle:'Improve widget'},'DEV-10'),false);
+ assert.equal(matchesAgentSearch({...r[0],sessionHints:['DEV-10']},'DEV-10'),false);
+ assert.deepEqual(searchedIssues(s,'All','',r,now).map(i=>i.identifier),['DEV-1','DEV-10','DEV-3']);
+ assert.equal(sharedSearch({shared:key=>key===SEARCH_KEY?'  DEV-1  ':null}),'DEV-1');
+ assert.equal(sharedSearch({shared(){throw Error('missing')}}),'');
+});
+test('active exceptions remain scoped, use explicit assignments, and never invent ticket metadata',()=>{
+ const rows=[issue('DEV-1','In Review','started'),issue('DEV-2','Done','completed',{completedAt:'2026-12-01T00:00:00Z'}),issue('DEV-3','Todo','unstarted',{project:'Project Harbor'})];
+ const r=[
+  {address:'a',assignment:{ticket:'DEV-1'},status:'working',displayName:'Agent A'},
+  {address:'b',assignment:{ticket:'DEV-1'},status:'blocked',displayName:'Agent B'},
+  {address:'c',assignment:{ticket:'DEV-2'},status:'working'},
+  {address:'d',assignment:{ticket:'DEV-3'},status:'working'},
+  {address:'e',assignment:{ticket:'DEV-4'},status:'working'},
+  {address:'f',assignment:{ticket:'DEV-5'},status:'idle'},
+  {address:'g',sessionHints:['DEV-6'],status:'working'}
+ ];
+ const s=snapshot(rows);
+ let found=hiddenActiveTickets(s,'All',r,[rows[2]]);
+ assert.deepEqual(found.map(x=>x.ticket),['DEV-1','DEV-2','DEV-4']);
+ assert.equal(found[0].agents.length,2);
+ assert.equal(found[1].issue.status,'Done');
+ assert.equal(found[2].issue,null);
+ assert.deepEqual(hiddenActiveTickets(s,'Project Nimbus',r,[]).map(x=>x.ticket),['DEV-1','DEV-2']);
+ assert.deepEqual(hiddenActiveTickets(s,'All',r,[],'DEV-4').map(x=>x.ticket),['DEV-4']);
+});
+test('Linear links accept only scoped provider URLs for exactly the requested ticket',()=>{
+ const valid='https://linear.app/example/issue/DEV-1/fix-widget';
+ const s=snapshot([issue('DEV-1','Todo','unstarted',{url:valid})]);
+ assert.equal(linearIssueUrl(s,'DEV-1'),valid);
+ assert.equal(linearIssueUrl({...s,source:'demo'},'DEV-1'),null);
+ assert.equal(linearIssueUrl(s,'DEV-2'),null);
+ for(const url of [valid+'\n',valid+'?x=1',valid.replace('/DEV-1/','/DEV-10/'),valid.replace('https:','http:'),valid.replace('linear.app','linear.app.evil.test'),valid.replace('linear.app','user@linear.app'), 'javascript:alert(1)']){
+  assert.equal(linearIssueUrl(snapshot([issue('DEV-1','Todo','unstarted',{url})]),'DEV-1'),null);
+ }
+});

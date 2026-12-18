@@ -47,7 +47,11 @@ Linux-native rendering is not yet verified. Stop on incompatibility; the install
 
 Only after both checks pass, select the Engineering Ops layout in Herdr. Follow the [demo quick start](../README.md#try-the-demo-first).
 
-Verify the layout, both selected projects, filter counts, the draft demo PR, project mapping, attention indicators, sidebar focus and native Settings. Use the app's native controls to complete any permission request. The demo never establishes live CI.
+Verify the layout, both selected projects, filter counts, the draft demo PR, project mapping, attention indicators, sidebar focus and native Settings. Use the app's native controls to complete any permission request. The demo never establishes live CI. For ticket navigation, also test the search field with the terminal in focus, clear search, select an active review ticket, and verify that the agent rail follows the search. With a live read-only snapshot, verify a real ticket link opens the correct Linear issue. Restart the foreground Linear worker with the updated script before testing links.
+
+Open Settings and select a light appearance in Herdr's Look panel, then switch back to dark. Check the outlined Search field, text, lane surfaces, ticket cards, agent indicators and status badges in both appearances. No separate mod theme preference is needed.
+
+For a replacement README screenshot, use a separate working demo profile and fictional data only. Show the entire Herdr window: board, terminal and agent sidebar, with fictional terminal output and agent names. Inspect the final image for real ticket titles, repository names, paths, credentials, prompts and agent output before committing it. Do not use a live workspace screenshot for this purpose.
 
 ## Updating or removing
 

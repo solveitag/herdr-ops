@@ -2,11 +2,11 @@
 
 A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your Linear work, GitHub pull requests, and coding agents in one native workspace.
 
-![Native Herdr demo board showing Project Atlas and Project Horizon](docs/images/demo-board.png)
+![Full Engineering Ops workspace with fictional board, terminal and agent sidebar](docs/images/demo-workspace.webp)
 
-*Actual desktop board with fictional data, cropped to show only the demo board.*
+*Full-window illustration based on the native UI. Ticket, project, PR and terminal content are fictional; this is not live integration or native acceptance evidence.*
 
-**v0.3.0 (initial beta)** · Source-available · Read-only integrations
+**v0.3.1 (beta)** · Source-available · Read-only integrations
 
 ## What it does
 
@@ -48,6 +48,14 @@ You need Herdr desktop (not the TUI), its core runtime and Python 3.10+. Node.js
 Read [integration setup](docs/CONNECT.md) before using a token. The provider scripts run visibly in a terminal, prompt for credentials locally, and retain only scoped metadata in the app home. They support manual snapshots and foreground polling. The desktop mod reads those files.
 
 **Compatibility:** the demo and native mod checks have been exercised on Herdr desktop for Windows, including version 0.1.21. Live Linear and GitHub synchronization, project selection, PR history, automatic UI refresh and manual Reload have been exercised on Windows with foreground workers in WSL. Automated tests cover JavaScript and Python; CI runs on Linux and Windows. Native Linux and macOS desktop behavior has not yet been verified. No automatic startup is included.
+
+## Ticket navigation
+
+Use the outlined Search field to filter tickets and agents by ticket ID, title, or agent name. Matching cached tickets in hidden columns are included during search. Clear the search to restore the default layout. The search is shared between the board and sidebar in local Herdr state.
+
+Click a linked ticket ID to open the original Linear issue in your browser. Links require a provider URL from a fresh sync using the updated worker; demo records and uncached tickets do not have links. Active assignments outside the displayed columns appear above the board, without altering the ticket's status or provider scope.
+
+Choose **Settings**, then the native Herdr **Look** options to select a light or dark appearance. The board and agent sidebar follow Herdr's selected appearance and theme, including the semantic lane and status colors. Terminal programs can have their own color settings.
 
 ## Documentation
 
