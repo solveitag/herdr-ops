@@ -543,6 +543,48 @@ test('Integrations selects one team, saves multiple projects and rejects stale c
   assert.deepEqual(JSON.parse(files.get(prefix+'integration-config.json')).linear.projects,['Project Atlas','Project Horizon']);
 });
 
+test('saving integrations supersedes an in-flight board refresh without publishing stale scope',async()=>{
+ const prefix='/fabricated/data/engineering-ops/';
+ const config={version:1,linear:{team:'ENG',projects:['Project Atlas']},github:null};
+ const cat={version:1,source:'linear',fetchedAt:now,teams:[{key:'ENG',name:'Engineering',projects:['Project Atlas','Project Horizon'],excluded:0}]};
+ const board={version:1,source:'linear',team:'ENG',fetchedAt:now,scope:config,projects:['Project Atlas'],
+   issues:[{...issue,identifier:'ENG-1',project:'Project Atlas'}]};
+ const configPath=prefix+'integration-config.json';
+ const files=new Map([[configPath,JSON.stringify(config)],[prefix+'linear-catalog.json',JSON.stringify(cat)],
+   [prefix+'portable-board.json',JSON.stringify(board)]]);
+ const {instance:v}=view({localFiles:files});
+ v.refresh(cx);await drainJobs();
+ assert.ok(v.snapshot);
+ click(v.render(cx),'ops-integrations');await drainJobs();
+ click(v.render(cx),'ops-choose-project-1');
+ // Hold the last read of the old config, after its snapshot has been read.
+ const get=files.get.bind(files);
+ let reads=0,release,entered;
+ const waiting=new Promise(resolve=>{entered=resolve;});
+ files.get=path=>{
+   const value=get(path);
+   if(path===configPath&&++reads===2){
+     return new Promise(resolve=>{release=()=>resolve(value);entered();});
+   }
+   return value;
+ };
+ v.refresh(cx);
+ await waiting;
+ try{
+   assert.equal(v.loading,true);
+   await click(v.render(cx),'ops-save-integrations');
+   assert.match(strings(v.render(cx)),/Preferences saved/);
+   assert.deepEqual(JSON.parse(get(configPath)).linear.projects,['Project Atlas','Project Horizon']);
+ }finally{
+   release();
+   await drainJobs();
+ }
+ assert.equal(v.loading,false);
+ assert.deepEqual(v.config.linear.projects,['Project Atlas','Project Horizon']);
+ assert.equal(v.snapshot,null);
+ assert.equal(v.githubSnapshot,null);
+});
+
 test('Integrations uses responsive provider cards and a save bar outside the scroll area',async()=>{
  const prefix='/fabricated/data/engineering-ops/';
  const longProject='A very long project name to make sure the native choice can wrap rather than overflow its panel';
