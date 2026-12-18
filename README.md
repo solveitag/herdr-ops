@@ -6,7 +6,7 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 
 *Actual desktop board with fictional data, cropped to show only the demo board.*
 
-**Release candidate 0.3.0-rc.2** · Source-available · Read-only integrations
+**v0.3.0 (initial beta)** · Source-available · Read-only integrations
 
 ## What it does
 
@@ -47,7 +47,7 @@ You need Herdr desktop (not the TUI), its core runtime and Python 3.10+. Node.js
 
 Read [integration setup](docs/CONNECT.md) before using a token. The provider scripts run visibly in a terminal, prompt for credentials locally, and retain only scoped metadata in the app home. They support manual snapshots and foreground polling. The desktop mod reads those files.
 
-**Compatibility:** the Windows desktop demo, native mod checks, multi-project filters and demo PRs have been exercised on Herdr desktop 0.1.21. Automated tests cover JavaScript and Python; CI runs on Linux and Windows. Native Linux/macOS compatibility and live provider synchronization for this release candidate are not verified. No automatic startup is included.
+**Compatibility:** the demo and native mod checks have been exercised on Herdr desktop for Windows, including version 0.1.21. Live Linear and GitHub synchronization, project selection, PR history, automatic UI refresh and manual Reload have been exercised on Windows with foreground workers in WSL. Automated tests cover JavaScript and Python; CI runs on Linux and Windows. Native Linux and macOS desktop behavior has not yet been verified. No automatic startup is included.
 
 ## Documentation
 
