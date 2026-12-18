@@ -1,0 +1,90 @@
+{
+  "id": "root",
+  "type": "column",
+  "background": "chrome",
+  "children": [
+    {
+      "id": "ops-board",
+      "type": "block",
+      "size": {
+        "weight": 3
+      },
+      "min": 280,
+      "content": {
+        "mod": "engineering-ops"
+      }
+    },
+    {
+      "id": "ops-work",
+      "type": "row",
+      "size": {
+        "weight": 2
+      },
+      "min": 180,
+      "children": [
+        {
+          "id": "ops-terminal-stack",
+          "type": "stack",
+          "active": "ops-workspace",
+          "children": [
+            {
+              "id": "ops-workspace",
+              "type": "column",
+              "children": [
+                {
+                  "id": "ops-tabs",
+                  "type": "block",
+                  "size": {
+                    "px": 46
+                  },
+                  "content": {
+                    "mod": "sheet-tabs"
+                  }
+                },
+                {
+                  "id": "ops-terminal",
+                  "type": "block",
+                  "content": {
+                    "tab": "active"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "ops-agent",
+              "type": "block",
+              "content": {
+                "agent": "focused"
+              }
+            }
+          ],
+          "min": 320
+        },
+        {
+          "id": "ops-agent-rail",
+          "type": "block",
+          "size": {
+            "px": 280
+          },
+          "min": 190,
+          "max": 480,
+          "content": {
+            "mod": "engineering-ops-agents"
+          }
+        }
+      ],
+      "divider": {
+        "width": 1,
+        "color": "border",
+        "hover": "accent",
+        "active": "accent"
+      }
+    }
+  ],
+  "divider": {
+    "width": 1,
+    "color": "border",
+    "hover": "accent",
+    "active": "accent"
+  }
+}
