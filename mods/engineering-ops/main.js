@@ -40,7 +40,7 @@ const toolbarRow=(id,row)=>v_flex().id(id).w_full().h(34).flex_none().overflow_h
 export default class EngineeringOps extends View {
   init(_p,cx) {
     this.stackId='ops-terminal-stack';
-    this.snapshot=null; this.error=''; this.loading=false; this.project='All'; this.mode='board'; this.lane='working'; this.width=1200; this.showBacklog=false; this.showReview=false;
+    this.snapshot=null; this.error=''; this.loading=false; this.refreshEpoch=0; this.project='All'; this.mode='board'; this.lane='working'; this.width=1200; this.showBacklog=false; this.showReview=false;
     this.worker=null; this.githubWorker=null; this.workerStatusError=false; this.githubStatusError=false; this.githubSnapshot=null; this.githubError=''; this.prTicket=null; this.prNumber=null; this.prFilter='all'; this.layoutError=''; this.pending=null; this.requestError='';  this.visibleSync='';
     this.config=null;this.activeRaw=null;this.catalog=null;this.catalogRaw=null;this.configRaw=null;
     this.integrationError='';this.integrationNote='';this.setupLoading=false;this.setupSaving=false;this.draftTeam=null;this.draftProjects=[];this.setupPrevious=null;this.githubCatalog=null;this.githubCatalogRaw=null;this.draftGithub=undefined;
@@ -51,6 +51,7 @@ export default class EngineeringOps extends View {
   refresh(cx) {
     if(this.loading||this.setupSaving||checking())return;
     this.loading=true;
+    const epoch=++this.refreshEpoch;
     cx.spawn(async cx=>{
       const dir=`${appHome()}/data/engineering-ops`;
       let config=null,raw=null,board=null,github=null,linear=null,ghWorker=null;
@@ -75,6 +76,9 @@ export default class EngineeringOps extends View {
         config=null;raw=null;board=null;github=null;linear=null;ghWorker=null;
         linearError='Configuration unavailable or changed';githubError=linearError;
       }
+      // Saving preferences may supersede this read. Never publish old-scope
+      // data or clear the loading flag of a newer refresh.
+      if(epoch!==this.refreshEpoch)return;
       if(!sameScope(this.config,config)){
         this.pending=null;this.requestError='';this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';
       }
@@ -174,8 +178,12 @@ export default class EngineeringOps extends View {
   }
   async saveIntegrations(cx){
     if(checking()||this.setupSaving||this.setupLoading) return;
-    if(this.loading||this.pending){this.integrationError='Wait for the current refresh before saving.';cx.notify();return;}
-    this.setupSaving=true;this.integrationError='';this.integrationNote='';cx.notify();
+    if(this.pending){this.integrationError='Wait for the current refresh before saving.';cx.notify();return;}
+    this.setupSaving=true;
+    // Local cache reads need not block an explicit save. Invalidate any
+    // in-flight read; the compare-and-write checks below still protect setup.
+    ++this.refreshEpoch;this.loading=false;
+    this.integrationError='';this.integrationNote='';cx.notify();
     try{
       const dir=`${appHome()}/data/engineering-ops`,path=`${dir}/integration-config.json`;
       // Require the same reviewed catalog and config, including missing-file state.
