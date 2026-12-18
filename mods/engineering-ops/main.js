@@ -45,7 +45,7 @@ export default class EngineeringOps extends View {
     this.config=null;this.activeRaw=null;this.catalog=null;this.catalogRaw=null;this.configRaw=null;
     this.integrationError='';this.integrationNote='';this.setupLoading=false;this.setupSaving=false;this.draftTeam=null;this.draftProjects=[];this.setupPrevious=null;this.githubCatalog=null;this.githubCatalogRaw=null;this.draftGithub=undefined;
     if (checking()) return;
-    cx.timer.every(3000,cx=>this.refresh(cx));
+    cx.timer.every(10000,cx=>this.refresh(cx));
     this.refresh(cx);
   }
   refresh(cx) {
