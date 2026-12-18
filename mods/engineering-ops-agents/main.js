@@ -32,7 +32,7 @@ export default class AgentRail extends View {
     this.snapshot=null;this.worker=null;this.error='';this.loading=false;this.visibleSync='';this.layoutError='';this.picker=null;this.pickerGroup='active';this.trackingError='';this.saving=false;
     if(checking()) return;
     this.refresh(cx);
-    cx.timer.every(3000,cx=>this.refresh(cx));
+    cx.timer.every(10000,cx=>this.refresh(cx));
   }
   refresh(cx){
     if(this.loading||checking())return;
