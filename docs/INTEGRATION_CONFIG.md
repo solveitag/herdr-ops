@@ -50,7 +50,7 @@ python3 scripts/portable_linear.py --home /path/to/isolated-test-home demo-board
 ```
 
 The separate `discover` and `sync` actions require an intentional interactive
-run and a read-only key entered at a hidden terminal prompt. Live discovery has not been verified end to end for this candidate. Use an isolated profile for validation.
+run and a read-only key entered at a hidden terminal prompt. Live discovery has been exercised on Windows with WSL. Use an isolated profile for your own validation.
 
 On live sync, resolve the selected names against the accessible team again,
 then scope the ticket query by team and exact project IDs. Reject missing or
@@ -83,7 +83,7 @@ configured repository, project and team. Ticket associations require one
 unambiguous ticket key in the selected team. PR links use the validated
 repository; demo links are not clickable. Manual snapshots never establish
 current CI, merge approval or a live worker heartbeat. Changes to any selection
-invalidate previous snapshots until refreshed. The Windows desktop demo has been exercised. Live API integration is not verified.
+invalidate previous snapshots until refreshed. Windows desktop demo and live integration have been exercised with foreground workers in WSL.
 
 ## Foreground polling
 
@@ -96,6 +96,7 @@ A worker's scope is fixed when it starts. A changed or removed configuration
 stops the loop; a response received after a scope change cannot publish a
 snapshot. The worker writes a separate scope-bound status file. The UI only
 labels an idle worker current if it acknowledges the exact snapshot timestamp.
+The board and sidebar read local snapshots every 10 seconds.
 Reload writes a scope-bound local request when a worker is online; otherwise
 Refresh view rereads local snapshots. A request ID is not a command or API
 endpoint. Old or wrong-scope status and requests cannot establish current data.
