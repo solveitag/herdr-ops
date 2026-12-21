@@ -455,3 +455,225 @@ test('Linear links accept only scoped provider URLs for exactly the requested ti
   assert.equal(linearIssueUrl(snapshot([issue('DEV-1','Todo','unstarted',{url})]),'DEV-1'),null);
  }
 });
+
+import {attentionAgentTarget,resolveAttentionAgent,attentionAgentContext,agentAttentionOrder} from '../mods/engineering-ops/model.js';
+test('Attention explicitly prioritizes native permissions, questions, auth, error, blocked, decisions and PR signals',()=>{
+ const agent=(address,status)=>({address,pane:'p-'+address,space:'s',tab:'tab',program:{name:'Codex'},status,pane_name:address});
+ const list=[agent('generic','blocked'),agent('decision','idle'),agent('error','error'),agent('auth','blocked'),agent('permission','blocked'),agent('question','blocked')];
+ const terms=list.map(a=>({address:a.address,state:'live',turn:1,status:a.status,report:{state:a.status,kind:a.address},labels:
+   a.address==='decision'?{[REPORTED_TICKET_LABEL]:'none',[DECISION_LABEL]:'unlinked'}:{}}));
+ const prs=[pr(10,{review:'REVIEW_REQUIRED'}),pr(11,{review:'CHANGES_REQUESTED'}),pr(12,{mergeable:'CONFLICTING'}),pr(13,{draft:true,review:'REVIEW_REQUIRED'})];
+ const rows=attentionGroups([issue('DEV-1','In Review','started')],list,new Map(),true,prs,false,terms).actionable;
+ assert.deepEqual(rows.map(r=>r.rank),[1,2,2,3,4,5,6,7,8,9]);
+ assert.deepEqual(rows.filter(r=>r.address).map(r=>r.address),['permission','auth','question','error','generic','decision']);
+ assert.match(rows.find(r=>r.address==='error').detail,/Agent error/);
+ assert.doesNotMatch(rows.find(r=>r.address==='error').detail,/Approval requested/);
+ const roster=trackedAgentRoster(list,null,[],parseTracking(null),terms);
+ assert.deepEqual([...roster].sort((a,b)=>agentAttentionOrder(a)-agentAttentionOrder(b)).map(a=>a.address),['permission','auth','question','error','generic','decision']);
+ assert.equal(attentionGroups([],list,new Map(),false,prs,true,terms).actionable.length,6);
+});
+
+test('Attention target is unique and bound to native identity and current turn, not an address alone',()=>{
+ const a={address:'t1',pane:'p1',tab:'tab1',space:'s1',program:{name:'Codex'},status:'blocked'};
+ const term={address:'t1',state:'live',turn:5,status:'blocked',report:{state:'blocked',kind:'permission'}};
+ const target=attentionAgentTarget(a,[a],[term]);
+ assert.ok(target);assert.equal(resolveAttentionAgent(target,[a],[term]),a);
+ assert.equal(resolveAttentionAgent(target,[{...a,pane:'other'}],[term]),null);
+ assert.equal(resolveAttentionAgent(target,[a],[{...term,turn:6}]),null);
+ assert.equal(resolveAttentionAgent(target,[{...a,status:'working'}],[term]),null);
+ assert.equal(resolveAttentionAgent(target,[a,a],[term]),null);
+ assert.equal(resolveAttentionAgent(target,[a],[term,term]),null);
+ assert.equal(resolveAttentionAgent(target,[a],[{...term,state:'dead'}]),null);
+ assert.equal(attentionAgentTarget({...a,pane:null},[a],[term]),null);
+ const rows=attentionGroups([], [a,a], new Map(),false,[],true,[term]).actionable;
+ assert.equal(rows.length,1);assert.equal(rows[0].target,null);
+});
+
+test('Agent attention detail links only explicit current scoped project/ticket and open PRs',()=>{
+ const a={address:'t1',pane:'p1',program:{name:'Codex'},status:'blocked',title:'DEV-3 unrelated old task'};
+ const term={address:a.address,state:'live',turn:8,status:'blocked',report:{state:'blocked',kind:'question'},labels:{[REPORTED_TICKET_LABEL]:'DEV-1'}};
+ const list=[a],terms=[term],target=attentionAgentTarget(a,list,terms);
+ const i=issue('DEV-1','In Progress','started',{project:'Project Nimbus',title:'Fictional feature'});
+ const s=snapshot([i]);const empty=parseTracking(null);
+ const github={source:'github',project:'Project Nimbus',prs:[pr(1,{ticketKey:'DEV-1'}),pr(2,{ticketKey:'DEV-2'}),pr(3,{ticketKey:'DEV-1',state:'MERGED'})]};
+ const context=(overrides={},board=s,gh=github,t=terms)=>attentionAgentContext(target,list,[],empty,t,board,gh,{linearCurrent:true,githubCurrent:true,...overrides});
+ const detail=context();assert.equal(detail.ticket,'DEV-1');assert.equal(detail.issue.title,'Fictional feature');assert.equal(detail.signal.label,'Question');
+ assert.deepEqual(detail.related.map(p=>p.number),[1]);
+ assert.equal(context({linearCurrent:false}).linearCurrent,false);
+ assert.equal(context({linearCurrent:false}).related.length,0);
+ assert.equal(context({githubCurrent:false}).related.length,0);
+ assert.equal(context({project:'Project Harbor'}).issue,null);
+ assert.equal(context({},s,{...github,project:'Project Harbor'}).related.length,0);
+ assert.equal(context({},snapshot([i,i])).issue,null);
+ assert.equal(context({},s,github,[{...term,labels:{}}]).ticket,null,'never uses old titles');
+ assert.equal(context({},s,github,[{...term,turn:9}]),null);
+});
+
+test('activity baseline, dedup, source gap, scope reset and bounded newest-first observations',async()=>{
+ const {ActivityTimeline,filteredActivity}=await import('../mods/engineering-ops/model.js');
+ const t=new ActivityTimeline(), row=(status)=>({key:'DEV-1',label:'DEV-1',project:'Atlas',ticket:'DEV-1',fields:{Status:status}});
+ const sample=status=>({Linear:[row(status)]});
+ t.observe('A',sample('Queue'),'1');assert.equal(t.events.length,0);
+ t.observe('A',sample('Active'),'2');assert.equal(t.events[0].before,'Queue');assert.equal(t.events[0].after,'Active');assert.equal(t.events[0].observedAt,'2');
+ t.observe('A',sample('Active'),'3');assert.equal(t.events.length,1);
+ t.observe('A',{},'4');t.observe('A',sample('Done'),'5');assert.equal(t.events.length,1);
+ t.observe('A',{Linear:[row('Queue'),row('Queue')]},'6');t.observe('A',sample('Queue'),'7');assert.equal(t.events.length,1);
+ t.observe('B',sample('Done'),'8');assert.equal(t.events.length,0);
+ for(let i=0;i<100;i++)t.observe('B',sample(String(i)),String(i));
+ assert.equal(t.events.length,80);assert.equal(t.events[0].after,'99');
+ assert.equal(filteredActivity(t.events,'Linear','Atlas','DEV-1').length,80);
+ assert.equal(filteredActivity(t.events,'Core','Atlas','DEV-1').length,0);
+ t.observe(null,{},'10');assert.equal(t.events.length,0);
+});
+test('activity only samples current sources and sanitized fields',async()=>{
+ const {activitySamples}=await import('../mods/engineering-ops/model.js');
+ const board={issues:[{identifier:'DEV-1',project:'Atlas',status:'Done',title:'private title'}]};
+ const github={project:'Atlas',prs:[{number:1,ticketKey:'DEV-1',state:'OPEN',checks:'SUCCESS',draft:false,review:'UNKNOWN',mergeable:'UNKNOWN',title:'private PR'}]};
+ const agentList=[{address:'t1',pane:'p1',program:{name:'Codex'},title:'private prompt'}];
+ const roster=[{address:'t1',displayName:'QA',ticket:'DEV-1',status:'blocked',needsYou:{label:'Approval requested',detail:'private details'}}];
+ const samples=activitySamples({board,github,linearCurrent:false,githubCurrent:true,agentList,roster});
+ assert.deepEqual(Object.keys(samples).sort(),['Core','GitHub']);
+ assert.equal(samples.Core[0].project,null);assert.equal(samples.Core[0].fields.Attention,'Approval requested');
+ assert.ok(!JSON.stringify(samples).includes('private'));
+});
+
+test('native Core-only observations retain provider baselines; turn resets produce no invented event', async()=>{
+ const {ActivityTimeline,activityContext,activityHeadline}=await import('../mods/engineering-ops/model.js');
+ const t=new ActivityTimeline(), core=(status,turn)=>({key:'a',label:'QA',project:'Atlas',ticket:'DEV-1',fields:{Status:status,'Turn counter':String(turn)}});
+ const linear=status=>({key:'DEV-1',label:'DEV-1',project:'Atlas',ticket:'DEV-1',fields:{Status:status}});
+ t.observe('scope',{Core:[core('idle',2)],Linear:[linear('Queue')]},'1');
+ t.observe('scope',{Core:[core('working',3)]},'2','Core');
+ t.observe('scope',{Core:[core('done',3)]},'3','Core');
+ assert.equal(activityHeadline(t.events[0]),'QA finished working');
+ t.observe('scope',{Core:[core('done',1)],Linear:[linear('Done')]},'4');
+ assert.equal(t.events[0].source,'Linear');assert.equal(t.events.length,4);
+ const event=t.events[1];
+ const board={issues:[{identifier:'DEV-1',project:'Atlas',title:'Feature',status:'Done'}]};
+ const github={project:'Atlas',prs:[{number:9,ticketKey:'DEV-1',checks:'SUCCESS'},{number:10,ticketKey:'DEV-2'}]};
+ assert.equal(activityContext(event,board,github,true,true).issue.title,'Feature');
+ assert.equal(activityContext(event,board,github,true,true).pulls.length,1);
+ assert.equal(activityContext(event,board,github,false,true).issue,null);
+ assert.equal(activityContext(event,board,github,true,false).pulls.length,0);
+});
+
+test('opt-in history persists reduced scoped events, never raw Core identities or context',async()=>{
+ const {ActivityTimeline,historyPayload,readHistory,HISTORY_OFF}=await import('../mods/engineering-ops/model.js');
+ const cfg={version:1,linear:{team:'DEV',projects:['Atlas']},github:{repository:'example/atlas',project:'Atlas'}};
+ const now=Date.now(),at=new Date(now).toISOString();
+ const e={source:'Core',key:'secret native address',label:'Agent secret native address',historyLabel:'Example QA',project:'Atlas',ticket:'DEV-1',field:'Status',before:'working',after:'done',observedAt:at,title:'Private title',details:'Private prompt'};
+ const ticket={...e,source:'Linear',key:'DEV-1',label:'DEV-1',before:'In Progress',after:'Done'};
+ const record=historyPayload(cfg,7,[e,ticket,{...e,project:'Other'},{...e,observedAt:new Date(now-8*86400000).toISOString()},{...e,after:'raw terminal output'}],now);
+ assert.doesNotMatch(record,/secret native address|Private title|Private prompt|raw terminal output|Other/);
+ const loaded=readHistory(record,cfg,now);
+ assert.equal(loaded.days,7);assert.equal(loaded.events.length,2);
+ assert.equal(loaded.events[0].key,null);assert.equal(loaded.events[0].label,'Example QA');assert.equal(loaded.events[0].archived,true);
+ assert.equal(loaded.events[1].key,'DEV-1');
+ assert.deepEqual(readHistory(record,{...cfg,github:null},now),{days:0,events:[],mismatch:true});
+ assert.deepEqual(readHistory(HISTORY_OFF,cfg,now),{days:0,events:[],mismatch:false});
+ assert.throws(()=>readHistory('not JSON',cfg,now));
+ assert.equal(readHistory(record,cfg,now+8*86400000).events.length,0);
+ const t=new ActivityTimeline();t.scope=JSON.stringify(cfg);t.events=loaded.events;
+ t.observe(t.scope,{Core:[{key:'new address',label:'Example QA',project:'Atlas',ticket:'DEV-1',fields:{Status:'idle'}}]},at);
+ assert.equal(t.events.length,2,'restart creates a fresh baseline, not an inferred event');
+ const capped=historyPayload(cfg,30,Array.from({length:600},()=>ticket),now);
+ assert.equal(readHistory(capped,cfg,now).events.length,500);
+});
+
+test('activity display uses local dates and times, handles midnight and invalid values',async()=>{
+ const {activityTime,activityAttentionCurrent}=await import('../mods/engineering-ops/model.js');
+ const date=(day,h,m,s=0)=>new Date(2026,11,day,h,m,s);
+ const now=date(19,16,30).getTime();
+ assert.deepEqual(activityTime(date(19,0,5,8).toISOString(),now),{day:'2026-12-19',label:'Today · Dec 19, 2026',time:'12:05 AM',detail:'Dec 19, 2026 12:05:08 AM (local)'});
+ assert.equal(activityTime(date(18,12,0).toISOString(),now).time,'12:00 PM');
+ assert.equal(activityTime(date(18,12,0).toISOString(),now).label,'Yesterday · Dec 18, 2026');
+ assert.equal(activityTime('bad',now).label,'Unknown date');
+ assert.equal(activityAttentionCurrent({fields:{Status:'working',Attention:'Not reported'}}),false);
+ assert.equal(activityAttentionCurrent({fields:{Status:'idle','Decision needed':'Reported'}}),true);
+});
+
+test('pre-indexed PR lookup preserves sorted exact project matches at large board size',async()=>{
+ const {visiblePRs,indexPRsForTickets,boundedPage,activityContextLookup}=await import('../mods/engineering-ops/model.js');
+ const now=Date.now(),timestamp=new Date(now).toISOString();
+ const issues=Array.from({length:270},(_,i)=>({identifier:'DEV-'+(i+1),project:'Atlas'}));
+ let accesses=0;
+ const prs=Array.from({length:1000},(_,i)=>({number:i+1,ticketKey:'DEV-'+(i%270+1),state:'OPEN',get updatedAt(){accesses++;return timestamp;},closedAt:null}));
+ const board={source:'linear',issues},gh={project:'Atlas',prs};
+ const ordered=visiblePRs(gh,'All',now),lookup=indexPRsForTickets(board,gh,ordered);
+ assert.equal(accesses,1000,'dates parsed once per PR');
+ for(const i of issues) assert.ok(lookup(i).every(p=>p.ticketKey===i.identifier));
+ assert.equal(accesses,1000,'ticket lookups never sort the PR list again');
+ assert.deepEqual(lookup({...issues[0],project:'Other'}),[]);
+ assert.deepEqual(indexPRsForTickets({...board,source:'demo'},gh,ordered)(issues[0]),[]);
+ assert.equal(boundedPage(issues,8).items.length,30);
+ assert.equal(boundedPage(issues,999).page,8);
+ const get=activityContextLookup(board,gh,true,true);
+ assert.equal(get({source:'Linear',ticket:'DEV-1',project:'Atlas'}).pulls.length,3);
+ assert.equal(get({source:'Linear',ticket:'DEV-1',project:'Other'}).issue,null);
+ assert.equal(activityContextLookup({...board,issues:[issues[0],issues[0]]},gh,true,true)({ticket:'DEV-1',project:'Atlas'}).issue,null);
+});
+
+test('Core-only observation cannot advance or invalidate provider baselines',async()=>{
+ const {ActivityTimeline}=await import('../mods/engineering-ops/model.js');
+ const t=new ActivityTimeline(),linear=status=>({key:'DEV-1',label:'DEV-1',project:'Atlas',ticket:'DEV-1',fields:{Status:status}});
+ const core=status=>({key:'test-agent',label:'QA',project:'Atlas',ticket:'DEV-1',fields:{Status:status}});
+ t.observe('scope',{Linear:[linear('Queue')],Core:[core('idle')]},'1');
+ t.observe('scope',{Linear:[linear('Done')],Core:[core('working')]},'2','Core');
+ assert.deepEqual(t.events.map(e=>e.source),['Core']);
+ const before=t.events;
+ t.observe('scope',{Core:[core('working')]},'3','Core');
+ assert.equal(t.events,before,'no unnecessary history array replacement for an unchanged sample');
+ t.observe('scope',{Linear:[linear('Done')],Core:[core('working')]},'4');
+ assert.equal(t.events[0].source,'Linear');assert.equal(t.events[0].before,'Queue');
+});
+
+test('version 1 shared history rejects corrupt rows and preserves valid expired scope semantics',async()=>{
+ const {historyPayload,readHistory}=await import('../mods/engineering-ops/model.js');
+ const cfg={version:1,linear:{team:'DEV',projects:['Atlas']},github:{repository:'example/atlas',project:'Atlas'}};
+ const now=Date.parse('2026-12-19T12:00:00.000Z');
+ const events=[
+  {source:'Core',key:'fictional address',label:'Example QA',historyLabel:'Example QA',project:'Atlas',ticket:'DEV-1',field:'Status',before:'working',after:'done',observedAt:'2026-12-19T11:59:00.000Z'},
+  {source:'Linear',key:'DEV-1',label:'DEV-1',project:'Atlas',ticket:'DEV-1',field:'Status',before:'Queue',after:'In Progress',observedAt:'2026-12-19T11:58:00.000Z'},
+  {source:'GitHub',key:'42',label:'PR #42',project:'Atlas',ticket:'DEV-1',field:'CI',before:'PENDING',after:'SUCCESS',observedAt:'2026-12-19T11:57:00.000Z'}
+ ];
+ const raw=historyPayload(cfg,7,events,now);
+ const fixture=fs.readFileSync(new URL('./fixtures/activity-history-v1.json',import.meta.url),'utf8');
+ assert.deepEqual(JSON.parse(raw),JSON.parse(fixture));
+ assert.equal(readHistory(fixture,cfg,now).events.length,3);
+ assert.equal(readHistory(fixture,cfg,now+8*86400000).events.length,0);
+ const other={version:1,linear:{team:'ENG',projects:['Other']},github:null};
+ assert.deepEqual(readHistory(fixture,other,now),{days:0,events:[],mismatch:true});
+ for(const mutate of [
+  d=>{d.events[0].key='raw address';},
+  d=>{d.events[0].output='private content';},
+  d=>{d.events[1].project='Other';},
+  d=>{d.events[1].observedAt='invalid';},
+  d=>{d.events[2].before='arbitrary details';},
+  d=>{d.extra='invalid';}
+ ]){
+  const d=JSON.parse(raw);mutate(d);
+  for(const scope of [cfg,other])assert.throws(()=>readHistory(JSON.stringify(d),scope,now),/Invalid activity history/);
+ }
+});
+
+test('engineering report isolates mapped projects, provider dates, live counts and agent observations',async()=>{
+ const {engineeringReport}=await import('../mods/engineering-ops/model.js');
+ const config={version:1,linear:{team:'DEV',projects:['Project Nimbus','Project Harbor']},github:{repository:'example-org/nimbus',project:'Project Nimbus'}};
+ const clock=new Date(2026,11,15,12).getTime(), stamp=n=>new Date(clock+n*3600000).toISOString();
+ const board=snapshot([issue('DEV-1','Done','completed',{completedAt:stamp(-1)}),issue('DEV-2','Done','completed',{completedAt:stamp(-30),project:'Project Harbor'}),
+   issue('DEV-3','In Progress','started'),issue('DEV-4','In Review','started'),issue('DEV-5','Done','completed',{completedAt:stamp(1)})],{scope:config});
+ const github={source:'github',scope:config,...config.github,prs:[{number:1,state:'MERGED',closedAt:stamp(-1)},{number:2,state:'CLOSED',closedAt:stamp(-1)},
+   {number:3,state:'OPEN',checks:'FAILURE',review:'CHANGES_REQUESTED',mergeable:'CONFLICTING'}]};
+ const roster=[{ticket:'DEV-3',status:'working'},{ticket:'DEV-4',status:'working',decision:true},{ticket:'DEV-9',status:'working'}];
+ const args={config,board,github,linearCurrent:true,githubCurrent:true,coreCurrent:true,roster,now:clock,
+   events:[{source:'Core',field:'Status',project:'Project Nimbus',observedAt:stamp(-1)},{source:'Linear',field:'Status',observedAt:stamp(-1)}]};
+ const r=engineeringReport(args);
+ assert.equal(r.summary.completed,1);assert.equal(r.summary.merged,1);assert.equal(r.summary.failed,1);assert.equal(r.summary.actionable,1);
+ assert.equal(r.summary.working,1);assert.equal(r.summary.attention,1);assert.equal(r.unassigned,1);assert.equal(r.observed,1);
+ assert.equal(r.groups[1].github,'Not configured');assert.equal(r.groups[1].open,null);
+ const week=engineeringReport({...args,period:'7d',project:'Project Harbor'});
+ assert.equal(week.summary.completed,1);assert.equal(week.summary.merged,null);assert.equal(week.observed,0);
+ const offline=engineeringReport({...args,linearCurrent:false,githubCurrent:false});
+ assert.equal(offline.summary.completed,null);assert.equal(offline.summary.working,null);assert.equal(offline.summary.failed,null);assert.equal(offline.observed,1);
+ assert.equal(engineeringReport({...args,board:{...board,issues:[issue('DEV-7','Done','completed')]}}).summary.completed,null);
+ assert.equal(engineeringReport({...args,board:{...board,scope:null}}).summary.completed,null);
+});

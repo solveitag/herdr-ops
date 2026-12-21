@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.3.6 (beta)
+
+This public desktop update consolidates the previously unpublished desktop improvements since v0.3.1.
+
+- Attention Center prioritizes live actionable agent requests and PR signals, separates informational coverage, and revalidates agent identity before opening the existing terminal. The agent rail prioritizes attention.
+- Recent Activity groups observations by local date, supports source/project/search filters and details, and links only to valid current context. Optional 1-, 7- or 30-day local history retains up to 500 reduced observations; off by default. No terminal content or credentials are retained in history.
+- Daily Digest and Project dashboard show Today or Last 7 days completed tickets and merged PRs, current ticket flow, linked agents and PR attention. Missing or stale sources remain unavailable instead of showing false zeroes.
+- Responsive compact report panels, proportional lane bars and aligned metric tiles. Board lanes and activity use bounded 30-row pages; PR associations are indexed once per render to avoid repeated sorting.
+- Installed version in the desktop toolbar. Searchable offline Help & About at the top right includes topic navigation, named command examples, read-only integration setup, local history and troubleshooting. The separate Android companion/bridge is not bundled.
+- Updated Herdr gallery bundle, public docs and fictional UI illustrations for the main workspace, Activity, Digest, Projects and Help.
+
+Windows pilot: both native mod checks passed for the v0.3.6-dev.5 candidate. Board and searchable Help rendered, and the earlier development candidates showed live reporting and restored history. The final public export updates the version and labels the separate companion's availability; full native validation of the exact export, native Linux/macOS, and destructive history tests in a real profile have not been performed. Automated tests use fictional data. No new provider writes, agent execution, approvals, background services or mobile release.
+
+
 ## 0.3.1 (beta)
 
 - Add shared local search by ticket identifier, title, project, status or agent name. Matching Backlog and In Review cards are visible during search. Older completions can be found within the existing cache window.

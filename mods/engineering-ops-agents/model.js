@@ -1,4 +1,5 @@
 // Pure functions shared by the Herdr panel and tests. No network or shell access.
+export const APP_VERSION = "0.3.6";
 export const LANES = [
   {key:'backlog', label:'Backlog'}, {key:'queue', label:'Queue'},
   {key:'working', label:'In Progress'}, {key:'review', label:'In Review'},
@@ -129,6 +130,7 @@ export function matchTrackedAgents(agentList,state,terminals=[]){
 // Only a reported permission reason is an approval signal. Missing/mismatched
 // status or unknown kinds remain a generic needs-you signal.
 export function agentAttention(a,terminals=[]){
+  if(a?.status==='error') return {label:'Agent error',detail:'Agent reports an error; open the agent to inspect.',tone:'blocked',approval:false};
   if(a?.status!=='blocked') return null;
   const t=liveTerminal(a,terminals);
   const kind=t?.status==='blocked'&&t.report?.state==='blocked'?t.report.kind:null;
@@ -257,7 +259,7 @@ export function matchesIssueSearch(i,query,agentRows=[]){
   return matchesSearch(query,[i.identifier],[i.identifier,i.title,i.status,i.project,...agentRows.map(a=>a.displayName)]);
 }
 export function isActiveAgent(a){
-  return a?.status==='working'||a?.status==='blocked'||Boolean(a?.decision);
+  return a?.status==='working'||a?.status==='blocked'||a?.status==='error'||Boolean(a?.decision);
 }
 // Accept only provider-returned HTTPS issue URLs for this exact identifier.
 // Old snapshots without a URL and synthetic demo data remain non-clickable.
@@ -313,36 +315,85 @@ export function freshness(s, now=Date.now()) {
   const mins=Math.max(0,Math.floor(ms/60000));
   return {label:mins>=5?`Stale · ${mins}m ago`:mins===0?'Synced just now':`Synced ${mins}m ago`,stale:mins>=5};
 }
+// Use the existing native identity and, where provided, its live turn.
+// An address alone is not enough to open an attention detail or terminal.
+// Native agent-list records remain usable on runtimes without a turn field.
+export function attentionAgentTarget(a,agents,terminals=[]){
+  const identity=trackingIdentity(a);
+  if(!identity||agents.filter(x=>x?.address===identity.address).length!==1)return null;
+  const records=terminals.filter(t=>t?.address===identity.address);
+  if(records.length>1||records.length===1&&records[0].state!=='live')return null;
+  const turn=records[0]?.turn;
+  if(turn!==undefined&&turn!==null&&(!Number.isSafeInteger(turn)||turn<0))return null;
+  return {identity,turn:turn??null};
+}
+export function resolveAttentionAgent(target,agents,terminals=[]){
+  if(!target?.identity)return null;
+  const matches=agents.filter(a=>a?.address===target.identity.address);
+  if(matches.length!==1)return null;
+  const a=matches[0],current=attentionAgentTarget(a,agents,terminals);
+  return current&&sameTrackingIdentity(current.identity,target.identity)&&current.turn===target.turn&&
+    (agentAttention(a,terminals)||reportedDecision(a,terminals))?a:null;
+}
+function attentionRank(signal){
+  if(!signal)return 5;
+  if(signal.approval)return 1;
+  if(['Question','Auth needed'].includes(signal.label))return 2;
+  if(signal.label==='Agent error')return 3;
+  return 4;
+}
+export function agentAttentionOrder(a){
+  return a.needsYou||a.decision?attentionRank(a.needsYou):a.status==='working'?10:a.status==='done'?11:12;
+}
 export function attention(issues, agents, matches, linearCurrent=true, terminals=[]) {
   const items=[];
   const visible = new Map(issues.map(i=>[i.identifier,i]));
   const keyForAddress=new Map([...matches].flatMap(([key, aa])=>aa.map(a=>[a.address,key])));
+  const seen=new Set();
   for (const a of agents) {
+    if(seen.has(a.address))continue;
+    seen.add(a.address);
     const signal=agentAttention(a,terminals), decision=reportedDecision(a,terminals);
     if (!signal&&!decision) continue;
-    const key=keyForAddress.get(a.address);
-    const issue=linearCurrent?visible.get(key):null;
+    const target=attentionAgentTarget(a,agents,terminals);
+    const key=target?keyForAddress.get(a.address):null;
+    const issue=linearCurrent&&target?visible.get(key):null;
     const detail=[signal,decision].filter(Boolean).map(s=>`${s.label} · ${s.detail}`).join(' · ');
-    items.push({kind:signal?'blocked':'decision', title:issue?`${key} · ${issue.title}`:a.pane_name||a.space_name||a.address, detail:`${detail}${key&&!issue?' · '+key+' outside current project or cache':''}`, address:a.address});
+    items.push({kind:signal?(signal.label==='Agent error'?'error':'blocked'):'decision',rank:attentionRank(signal),
+      title:issue?`${key} · ${issue.title}`:a.pane_name||a.space_name||a.address,
+      detail:`${detail}${key&&!issue?' · '+key+' outside current project or cache':''}${target?'':' · Native identity unavailable; inspect the agent rail.'}`,
+      address:a.address,target});
   }
   for (const i of linearCurrent?issues:[]) {
     const lane=laneFor(i);
-    if (lane==='review') items.push({kind:'review',title:`${i.identifier} · ${i.title}`,detail:'Linear: In Review (merge readiness not verified)', address:null});
-    if (lane==='working' && !(matches.get(i.identifier)||[]).some(a=>a.status==='working'||a.status==='blocked'||reportedDecision(a,terminals))) items.push({kind:'unmatched',title:`${i.identifier} · ${i.title}`,detail:'No active agent matched; may be manual work or monitoring',address:null});
+    if (lane==='review') items.push({kind:'review',rank:9,title:`${i.identifier} · ${i.title}`,detail:'Linear: In Review (merge readiness not verified)',address:null});
+    if (lane==='working' && !(matches.get(i.identifier)||[]).some(a=>a.status==='working'||agentAttention(a,terminals)||reportedDecision(a,terminals))) items.push({kind:'unmatched',title:`${i.identifier} · ${i.title}`,detail:'No active agent matched; may be manual work or monitoring',address:null});
   }
   return items;
 }
 
-
-// Unmatched work is an informational coverage signal, not a blocker or
-// proof that the ticket needs an agent. Live blockers remain visible even
-// when either remote cache is unavailable.
+// Unmatched work is informational, not a blocker or proof an agent is needed.
+// Native attention is independent of either provider's freshness.
 export function attentionGroups(issues,agents,matches,linearCurrent,prs,githubStale,terminals=[]){
   const all=attention(issues,agents,matches,linearCurrent,terminals);
-  const priority={blocked:0,decision:1,github:2,review:3};
-  return {actionable:[...all.filter(i=>i.kind!=='unmatched'),...githubAttention(prs,githubStale)].sort((a,b)=>priority[a.kind]-priority[b.kind]),coverage:all.filter(i=>i.kind==='unmatched')};
+  return {actionable:[...all.filter(i=>i.kind!=='unmatched'),...githubAttention(prs,githubStale)].sort((a,b)=>a.rank-b.rank),coverage:all.filter(i=>i.kind==='unmatched')};
 }
 
+// Detail resolution never infers a ticket from a session name. Native
+// agent identity and explicit reported/owner-assigned context are independent.
+export function attentionAgentContext(target,agents,paneList,state,terminals,snapshot,github,
+    {linearCurrent=false,githubCurrent=false,project='All'}={}){
+  const a=resolveAttentionAgent(target,agents,terminals);
+  if(!a)return null;
+  const row=trackedAgentRoster(agents,snapshot,paneList,state,terminals).find(x=>x.address===a.address);
+  const ticket=row.assignment?.ticket;
+  const candidates=snapshot?.source==='linear'?(snapshot.issues||[]).filter(i=>i.identifier===ticket&&(project==='All'||i.project===project)):[];
+  const issue=candidates.length===1?candidates[0]:null;
+  const related=linearCurrent&&githubCurrent&&issue&&github?.source==='github'&&github.project===issue.project?
+    (github.prs||[]).filter(p=>p.state==='OPEN'&&p.ticketKey===issue.identifier):[];
+  return {target,name:row.displayName,program:row.program,status:row.status,signal:row.needsYou,decision:row.decision,
+    ticket:ticket||null,assignmentSource:row.assignment?.source||null,issue,linearCurrent:Boolean(issue&&linearCurrent),related};
+}
 
 // Worker status contains metadata only. A stale heartbeat cannot imply a running worker.
 export function parseWorkerStatus(raw) {
@@ -455,12 +506,26 @@ export function githubFreshness(s,worker,error='',now=Date.now()){
 }
 export function visiblePRs(s,project,now=Date.now()) {
   if(!s||!(project==='All'||project===s.project)) return [];
-  return s.prs.filter(p=>p.state==='OPEN'||(Date.parse(p.closedAt)<=now&&now-Date.parse(p.closedAt)<=7*86400000))
-    .sort((a,b)=>Number(b.state==='OPEN')-Number(a.state==='OPEN')||Date.parse(b.updatedAt)-Date.parse(a.updatedAt)||b.number-a.number);
+  // Parse dates once per PR, not repeatedly inside sort comparisons.
+  return s.prs.flatMap(p=>{
+    const open=p.state==='OPEN',closed=Date.parse(p.closedAt);
+    return open||(closed<=now&&now-closed<=7*86400000)?[{p,open,updated:Date.parse(p.updatedAt)}]:[];
+  }).sort((a,b)=>Number(b.open)-Number(a.open)||b.updated-a.updated||b.p.number-a.p.number).map(r=>r.p);
+}
+// The board receives one already sorted/scoped list per render. Exact project
+// and provider-source checks still gate every ticket lookup.
+export function indexPRsForTickets(linear,github,ordered){
+  const byTicket=new Map();
+  if(linear?.source!=='linear'||!github)return ()=>[];
+  for(const p of ordered){
+    if(!p.ticketKey)continue;
+    if(!byTicket.has(p.ticketKey))byTicket.set(p.ticketKey,[]);
+    byTicket.get(p.ticketKey).push(p);
+  }
+  return issue=>issue?.project===github.project?byTicket.get(issue.identifier)||[]:[];
 }
 export function matchPRs(issue,linear,github,now=Date.now()){
-  if(linear?.source!=='linear'||issue.project!==github?.project) return [];
-  return visiblePRs(github,issue.project,now).filter(p=>p.ticketKey===issue.identifier);
+  return indexPRsForTickets(linear,github,visiblePRs(github,issue.project,now))(issue);
 }
 export function githubAttention(prs,stale) {
   if(stale) return [];
@@ -471,7 +536,8 @@ export function githubAttention(prs,stale) {
     if(p.mergeable==='CONFLICTING') reasons.push('Merge conflict');
     if(!p.draft&&p.review==='REVIEW_REQUIRED') reasons.push('Review required');
     const kind=reasons.some(r=>r!=='Review required')?'github':'review';
-    return reasons.length?[{kind,title:`PR #${p.number} · ${p.title}`,detail:reasons.join(' · '),pr:p.number}]:[];
+    const rank=['FAILURE','ERROR'].includes(p.checks)||p.mergeable==='CONFLICTING'?6:p.review==='CHANGES_REQUESTED'?7:8;
+    return reasons.length?[{kind,rank,title:`PR #${p.number} · ${p.title}`,detail:reasons.join(' · '),pr:p.number}]:[];
   });
 }
 export function checkBadge(p,stale=false){
@@ -637,4 +703,228 @@ export function parseScopedWorker(raw,config,snapshot){
   if(!s||!sameScope(parseIntegrationConfig(JSON.stringify(s.scope)),config))return null;
   if(s.phase==='idle'&&(!snapshot||snapshot.source==='demo'||s.lastSuccessAt!==snapshot.fetchedAt))return null;
   return s;
+}
+
+// Session-only observed changes. Baselines are source-specific; an unavailable
+// source drops its baseline, not its already observed events.
+export class ActivityTimeline {
+  constructor(){this.scope=null;this.baseline=new Map();this.events=[];this.limit=80;}
+  reset(){this.scope=null;this.gap();this.events=[];}
+  gap(){this.baseline=new Map();}
+  observe(scope,samples,at,only=null){
+    if(!scope){this.reset();return;}
+    if(this.scope!==scope){this.reset();this.scope=scope;}
+    const next=only?new Map(this.baseline):new Map(),changes=[];
+    if(only)next.delete(only);
+    for(const [source,rows] of Object.entries(samples)){
+      if(only&&source!==only)continue;
+      if(!Array.isArray(rows)||rows.length>10000||new Set(rows.map(r=>r.key)).size!==rows.length)continue;
+      next.set(source,new Map(rows.map(r=>[r.key,r])));
+      const prior=this.baseline.get(source);
+      if(!prior)continue;
+      for(const row of rows){
+        const old=prior.get(row.key);
+        if(!old)continue;
+        for(const [field,after] of Object.entries(row.fields)){
+          const before=old.fields[field];
+          if(before!==undefined&&before!==after&&(field!=="Turn counter"||Number(after)>Number(before)))changes.push({source,key:row.key,label:row.label,historyLabel:row.historyLabel,project:row.project,ticket:row.ticket,field,before,after,observedAt:at});
+        }
+      }
+    }
+    this.baseline=next;
+    if(changes.length)this.events=[...changes.reverse(),...this.events].slice(0,this.limit);
+  }
+}
+export function activitySamples({board,github,linearCurrent,githubCurrent,agentList,roster,terminals=[]}){
+  const result={};
+  if(linearCurrent&&board)result.Linear=board.issues.map(i=>({key:i.identifier,label:i.identifier,project:i.project,ticket:i.identifier,fields:{Status:i.status}}));
+  if(githubCurrent&&github)result.GitHub=github.prs.map(p=>({key:String(p.number),label:'PR #'+p.number,project:github.project,ticket:p.ticketKey,fields:{State:p.state,Draft:p.draft?'Yes':'No',CI:p.checks,Review:p.review,Mergeability:p.mergeable}}));
+  if(Array.isArray(agentList)&&Array.isArray(roster)){
+    const projects=new Map((linearCurrent?board?.issues||[]:[]).map(i=>[i.identifier,i.project]));
+    result.Core=roster.flatMap(a=>{
+      const live=agentList.filter(x=>x.address===a.address);
+      const identity=live.length===1?trackingIdentity(live[0]):null;
+      if(!identity)return [];
+      const t=liveTerminal(live[0],terminals);
+      const turn=Number.isSafeInteger(t?.turn)&&t.turn>=0?t.turn:null;
+      const fields={Status:a.status||'Unknown',Attention:a.needsYou?.label||'Not reported','Decision needed':a.decision?'Reported':'Not reported'};
+      if(turn!==null)fields["Turn counter"]=String(turn);
+      const ticket=projects.has(a.ticket)?a.ticket:null;
+      return [{key:JSON.stringify(identity),label:a.displayName.slice(0,160),historyLabel:live[0].pane_name===a.displayName&&!['address','pane','tab','space'].some(k=>identity[k]&&a.displayName.includes(identity[k]))?a.displayName.slice(0,160):'Agent',project:projects.get(ticket)||null,ticket,fields}];
+    });
+  }
+  return result;
+}
+export function filteredActivity(events,source,project,query){
+  const q=normalizeSearch(query).toLowerCase();
+  return events.filter(e=>(source==='All'||source===e.source)&&(project==='All'||project===e.project)&&
+    (!q||[e.label,e.ticket,e.project,e.field,e.after].some(v=>String(v||'').toLowerCase().includes(q))));
+}
+
+// Existing scoped provider records only; current context is not historical evidence.
+// The history view may contain hundreds of events. Index exact, current
+// identities once per render; duplicates are ambiguous and yield no context.
+export function activityContextLookup(board,github,linearCurrent,githubCurrent){
+  const issueKey=(project,ticket)=>JSON.stringify([project,ticket]);
+  const unique=(map,key,value)=>map.set(key,map.has(key)?null:value);
+  const issues=new Map(),pulls=new Map(),byTicket=new Map();
+  if(linearCurrent)for(const i of board?.issues||[])unique(issues,issueKey(i.project,i.identifier),i);
+  if(githubCurrent&&github)for(const p of github.prs){
+    unique(pulls,String(p.number),p);
+    if(!byTicket.has(p.ticketKey))byTicket.set(p.ticketKey,[]);
+    if(byTicket.get(p.ticketKey).length<3)byTicket.get(p.ticketKey).push(p);
+  }
+  return event=>{
+    const issue=issues.get(issueKey(event.project,event.ticket))||null;
+    const related=issue&&githubCurrent&&github?.project===issue.project?byTicket.get(issue.identifier)||[]:[];
+    const currentPull=event.source==='GitHub'&&githubCurrent&&github?.project===event.project?pulls.get(event.key)||null:null;
+    return {issue,pulls:related,currentPull};
+  };
+}
+export function activityContext(event,board,github,linearCurrent,githubCurrent){
+  return activityContextLookup(board,github,linearCurrent,githubCurrent)(event);
+}
+export function activityHeadline(event){
+  if(event.source==='Core'&&event.field==='Status'){
+    if(event.after==='done')return event.label+' finished working';
+    if(event.after==='working')return event.label+' started working';
+    if(event.after==='blocked')return event.label+' needs attention';
+  }
+  if(event.source==='Core'&&event.field==='Turn counter')return event.label+': agent turn advanced';
+  return event.label+': '+event.field+' changed';
+}
+
+// Keep native element generation bounded. Counts and navigation still cover
+// every matching record; changing filters starts at the first page.
+export function boundedPage(rows,requested,size=30){
+  const pageCount=Math.max(1,Math.ceil(rows.length/size));
+  const page=Math.max(0,Math.min(Number.isSafeInteger(requested)?requested:0,pageCount-1));
+  return {page,pageCount,total:rows.length,items:rows.slice(page*size,(page+1)*size)};
+}
+// Presentation only: use the desktop's local calendar and clock while preserving
+// the original observation timestamp in the underlying event. No new history fields.
+const activityMonths=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const twoDigits=n=>String(n).padStart(2,'0');
+const localDay=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].join('-');
+export function activityTime(at,now=Date.now()){
+  const d=new Date(at);
+  if(!Number.isFinite(d.getTime()))return {day:'unknown',label:'Unknown date',time:'Unknown time',detail:'Observation time unavailable'};
+  const today=new Date(now),yesterday=new Date(now);yesterday.setDate(yesterday.getDate()-1);
+  const day=localDay(d),date=activityMonths[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear();
+  const relative=day===localDay(today)?'Today':day===localDay(yesterday)?'Yesterday':'';
+  const hour=d.getHours(),clock=(hour%12||12)+':'+twoDigits(d.getMinutes()),suffix=hour<12?' AM':' PM';
+  return {day,label:relative?relative+' · '+date:date,time:clock+suffix,detail:date+' '+clock+':'+twoDigits(d.getSeconds())+suffix+' (local)'};
+}
+export function activityAttentionCurrent(row){
+  const f=row?.fields;
+  return Boolean(f&&(f.Status==='blocked'||f.Status==='error'||f['Decision needed']==='Reported'||(f.Attention&&f.Attention!=='Not reported')));
+}
+
+// Explicit owner opt-in, local single-scope history. Only the reduced fields
+// below are serialized. Core address/pane/turn identity is never a disk key.
+export const HISTORY_DAYS=[1,7,30];
+export const HISTORY_LIMIT=500;
+export const HISTORY_FILE='activity-history.json';
+export const HISTORY_OFF=JSON.stringify({version:1,enabled:false});
+const activityFields={Core:['Status','Attention','Decision needed','Turn counter'],
+  Linear:['Status'],GitHub:['State','Draft','CI','Review','Mergeability']};
+const safeHistoryText=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&!/[\x00-\x1f\x7f-\x9f]/.test(v);
+function reduceHistoryEvent(e,config,now,days,fromDisk=false,checkAge=true){
+  if(!e||!Object.prototype.hasOwnProperty.call(activityFields,e.source)||!activityFields[e.source].includes(e.field))return null;
+  const at=Date.parse(e.observedAt);
+  if(!Number.isFinite(at)||checkAge&&(at>now+60000||at<now-days*86400000))return null;
+  if(!safeHistoryText(e.before,160)||!safeHistoryText(e.after,160)||e.before===e.after)return null;
+  if(e.project!==null&&!config.linear.projects.includes(e.project))return null;
+  const ticket=e.ticket!==null&&issueKey(e.ticket)&&e.ticket.startsWith(config.linear.team+'-')&&e.ticket.length<=32?e.ticket:null;
+  if(e.ticket!==null&&ticket===null)return null;
+  if(ticket&&!e.project)return null;
+  let key,label;
+  if(e.source==='Core'){
+    key=null;
+    const name=fromDisk?e.label:e.historyLabel||'Agent';
+    label=safeHistoryText(name,160)?name:'Agent';
+    if(e.field==='Turn counter'&&(!/^\d{1,16}$/.test(e.before)||!/^\d{1,16}$/.test(e.after)||Number(e.after)<=Number(e.before)))return null;
+    if(e.field==='Decision needed'&&![e.before,e.after].every(x=>['Reported','Not reported'].includes(x)))return null;
+    if(e.field==='Status'&&![e.before,e.after].every(x=>['idle','working','done','blocked','error','Unknown'].includes(x)))return null;
+    if(e.field==='Attention'&&![e.before,e.after].every(x=>['Not reported','Approval requested','Question','Auth needed','Agent error','Blocked','Needs you'].includes(x)))return null;
+  }else if(e.source==='Linear'){
+    if(!ticket||e.key!==ticket)return null;
+    key=ticket;label=ticket;
+  }else{
+    if(!config.github||e.project!==config.github.project||typeof e.key!=='string'||!/^\d{1,12}$/.test(e.key)||Number(e.key)<1)return null;
+    const allowed={State:PR_STATES,Draft:['Yes','No'],CI:CHECK_STATES,Review:REVIEW_STATES,Mergeability:MERGE_STATES};
+    if(![e.before,e.after].every(x=>allowed[e.field]?.includes(x)))return null;
+    key=e.key;label='PR #'+key;
+  }
+  return {source:e.source,key,label,project:e.project,ticket,field:e.field,before:e.before,after:e.after,observedAt:new Date(at).toISOString()};
+}
+export function historyPayload(config,days,events,now=Date.now()){
+  if(!HISTORY_DAYS.includes(days)||!config)throw new Error('Invalid activity retention');
+  const scope=parseIntegrationConfig(JSON.stringify(config));
+  const rows=events.map(e=>reduceHistoryEvent(e,scope,now,days,Boolean(e.archived))).filter(Boolean)
+    .sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt)).slice(0,HISTORY_LIMIT);
+  return JSON.stringify({version:1,enabled:true,scope,days,events:rows});
+}
+export function readHistory(raw,config,now=Date.now()){
+  if(raw==null||raw===HISTORY_OFF)return {days:0,events:[],mismatch:false};
+  if(typeof raw!=='string'||raw.length>750000)throw new Error('Invalid activity history');
+  let doc;try{doc=JSON.parse(raw);}catch(_){throw new Error('Invalid activity history');}
+  if(doc?.version!==1||doc.enabled!==true||Object.keys(doc).length!==5||!HISTORY_DAYS.includes(doc.days)||!Array.isArray(doc.events)||doc.events.length>HISTORY_LIMIT)throw new Error('Invalid activity history');
+  const scope=parseIntegrationConfig(JSON.stringify(doc.scope));
+  // A persisted record must match the exact reduced v1 schema. Reject a
+  // malformed record instead of silently rewriting a damaged file. Valid old
+  // records can still expire; clock skew must not fabricate a transition.
+  const events=doc.events.map(e=>{
+    const row=reduceHistoryEvent(e,scope,now,doc.days,true,false);
+    if(!row||Object.keys(e).length!==Object.keys(row).length||
+      Object.keys(row).some(k=>e[k]!==row[k]))throw new Error('Invalid activity history record');
+    return row;
+  }).filter(e=>{const at=Date.parse(e.observedAt);return at<=now+60000&&at>=now-doc.days*86400000;})
+    .sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt)).map(e=>({...e,archived:true}));
+  if(!sameScope(scope,config))return {days:0,events:[],mismatch:true};
+  return {days:doc.days,events,mismatch:false};
+}
+
+
+// Dashboard reports use only verified, scoped current snapshots. A missing
+// metric is null, never zero; a merged PR's closure time is provider metadata.
+// Today is local calendar time; last 7d is the trailing 168 hours, matching
+// the bounded provider cache. Agent transitions are observations, not throughput.
+export function engineeringReport({config,board,github,linearCurrent,githubCurrent,coreCurrent,roster=[],events=[],project='All',period='today',now=Date.now()}){
+  const projects=config?.linear.projects||[];
+  const chosen=project==='All'?projects:projects.filter(p=>p===project);
+  const start=new Date(now);start.setHours(0,0,0,0);
+  const since=period==='7d'?now-7*86400000:start.getTime();
+  const inPeriod=value=>{const at=Date.parse(value);return Number.isFinite(at)&&at>=since&&at<=now;};
+  const takeRecent=(rows,field)=>rows.map(r=>({r,at:Date.parse(r[field])})).sort((a,b)=>b.at-a.at).slice(0,8).map(x=>x.r);
+  const validLinear=Boolean(linearCurrent&&board&&config&&board.source==='linear'&&sameScope(board.scope,config));
+  const validGithub=Boolean(githubCurrent&&github&&github.source==="github"&&config?.github&&sameScope(github.scope,config)&&github.project===config.github.project&&github.repository===config.github.repository);
+  const validCore=Boolean(coreCurrent);
+  const issues=validLinear?board.issues.filter(i=>chosen.includes(i.project)):[];
+  const prs=validGithub?github.prs.filter(p=>chosen.includes(github.project)):[];
+  const assigned=new Map();
+  if(validLinear)for(const i of issues)if(!assigned.has(i.identifier))assigned.set(i.identifier,i.project);else assigned.set(i.identifier,null);
+  const group=(name,rows,pulls,agents,ghConfigured)=>{
+    const open=pulls.filter(p=>p.state==='OPEN');
+    const finished=rows.filter(i=>laneFor(i)==='done'),closed=pulls.filter(p=>p.state==='MERGED');
+    const datesValid=validLinear&&finished.every(i=>typeof i.completedAt==='string'&&Number.isFinite(Date.parse(i.completedAt)));
+    const mergeDatesValid=ghConfigured&&validGithub&&closed.every(p=>typeof p.closedAt==='string'&&Number.isFinite(Date.parse(p.closedAt)));
+    const done=datesValid?finished.filter(i=>inPeriod(i.completedAt)):[];
+    const merged=mergeDatesValid?closed.filter(p=>inPeriod(p.closedAt)):[];
+    const l=validLinear?'Current':'Not current';
+    const g=!ghConfigured?'Not configured':validGithub?'Current':'Not current';
+    const a=validLinear&&validCore?'Current':'Not current';
+    return {name,linear:l,github:g,core:a,lanes:['backlog','queue','working','review'].map(k=>({key:k,count:validLinear?rows.filter(i=>laneFor(i)===k).length:null})),
+      completed:datesValid?done.length:null,merged:mergeDatesValid?merged.length:null,
+      open:ghConfigured&&validGithub?open.length:null,failed:ghConfigured&&validGithub?open.filter(p=>['FAILURE','ERROR'].includes(p.checks)).length:null,
+      actionable:ghConfigured&&validGithub?githubAttention(open,false).length:null,
+      working:validLinear&&validCore?agents.filter(a=>a.status==='working'&&!a.needsYou&&!a.decision).length:null,
+      attention:validLinear&&validCore?agents.filter(a=>a.needsYou||a.decision).length:null,
+      completedRows:takeRecent(done,'completedAt'),mergedRows:takeRecent(merged,'closedAt')};
+  };
+  const scopedAgents=validCore&&validLinear?roster.filter(a=>assigned.get(a.ticket)!=null):[];
+  const groups=chosen.map(p=>group(p,issues.filter(i=>i.project===p),prs.filter(()=>github?.project===p),scopedAgents.filter(a=>assigned.get(a.ticket)===p),config?.github?.project===p));
+  const summary=group('Selected projects',issues,prs,scopedAgents,chosen.includes(config?.github?.project));
+  const observed=events.filter(e=>e.source==='Core'&&e.field==='Status'&&inPeriod(e.observedAt)&&(project==='All'||chosen.includes(e.project)));
+  return {summary,groups,observed:observed.length,unassigned:validLinear&&validCore&&project==='All'?roster.length-scopedAgents.length:null};
 }

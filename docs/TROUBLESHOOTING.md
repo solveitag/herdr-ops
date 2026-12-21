@@ -11,6 +11,8 @@
 | Scope changed | Reopen Integrations, review the saved selection, and regenerate both scoped snapshots. Start polling again only after checking the new scope. |
 | Native check fails or says headless | Verify the installed desktop app and declarations, then use the interactive desktop shell. Stop on incompatibility. |
 | Installer refuses a file | It will not overwrite a different file. Review, back up and validate any update separately. |
+| Activity history is unavailable | Inspect the local history status; invalid or conflicting files pause saving. Back up data before any manual recovery, and see [activity and privacy](ACTIVITY.md). |
+| Report count is not current | Verify the appropriate scoped provider snapshot and worker heartbeat. Unknown or stale sources are not counted as zero. |
 | Endpoint protection flags a file | Stop and use your normal security incident process. Do not disable protection or restore suspect files to continue. |
 
 Use only fictional data when reporting ordinary bugs publicly. Do not post tokens, real cache contents, agent output, private paths or screenshots that contain confidential work. Report vulnerabilities through the [security reporting process](../SECURITY.md).

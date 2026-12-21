@@ -4,7 +4,7 @@ import * as base from 'gpui-base';
 import * as kit from 'gpui-kit';
 import * as herdrApi from 'herdr';
 import { agents, panes, appHome, readTextFile, checking, run, theme, settings, commands } from 'herdr';
-import { trackedAgentRoster, describeTrackedContext, sharedSearch, matchesAgentSearch, linearIssueUrl, isActiveAgent, trackingState, liveTerminalRecords, reportedTicket, trackingIdentity, sameTrackingIdentity, trackingChoices, updateTracking, trackedTicket, TRACKING_KEY, laneFor, freshness, workerOnline, parseIntegrationConfig, parsePortableBoard, parseScopedWorker } from './model.js';
+import { trackedAgentRoster, describeTrackedContext, sharedSearch, matchesAgentSearch, linearIssueUrl, isActiveAgent, agentAttentionOrder, trackingState, liveTerminalRecords, reportedTicket, trackingIdentity, sameTrackingIdentity, trackingChoices, updateTracking, trackedTicket, TRACKING_KEY, laneFor, freshness, workerOnline, parseIntegrationConfig, parsePortableBoard, parseScopedWorker } from './model.js';
 
 // Solid semantic accents with separate dark/light foregrounds and surfaces.
 const PALETTE={
@@ -27,7 +27,7 @@ const badge=(label,c)=>h_flex().h(20).px(7).rounded(4).bg(c.fill).items_center()
 const button=(id,label,selected,t,onClick)=>h_flex().id(id).h(28).px(9).items_center().flex_none().rounded(5).border(1)
  .border_color(selected?t.accent:t.border).bg(selected?t.raised:t.surface).cursor_pointer().hover(s=>s.bg(t.raised))
  .on_click(onClick).child(text(label,selected?t.foreground:t.muted,11));
-const agentTone=(status,dark)=>tone(status==='blocked'?'blocked':status==='working'?'working':status==='done'?'done':'backlog',dark);
+const agentTone=(status,dark)=>tone((status==='blocked'||status==='error')?'blocked':status==='working'?'working':status==='done'?'done':'backlog',dark);
 export default class AgentRail extends View {
   init(_p,cx){
     this.stackId='ops-terminal-stack';
@@ -134,7 +134,7 @@ export default class AgentRail extends View {
   }
   agentRail(roster,t,dark,linearCurrent,tracked){
     const active=roster.filter(a=>a.status==='working').length, blocked=roster.filter(a=>a.needsYou||a.decision).length, approvals=roster.filter(a=>a.needsYou?.approval).length, decisions=roster.filter(a=>a.decision).length;
-    const query=sharedSearch(herdrApi),filtered=roster.filter(a=>matchesAgentSearch(a,query));
+    const query=sharedSearch(herdrApi),filtered=roster.filter(a=>matchesAgentSearch(a,query)).sort((a,b)=>agentAttentionOrder(a)-agentAttentionOrder(b));
     return v_flex().id('ops-agent-rail-root').size_full().bg(t.chrome).p(8).gap(6)
       .child(h_flex().h(28).flex_none().items_center().gap(5)
         .child(div().text_size(13).font_semibold().text_color(t.foreground).child(query?`Agents (${filtered.length}/${roster.length})`:`Agents (${roster.length})`))

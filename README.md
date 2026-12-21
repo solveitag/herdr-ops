@@ -4,9 +4,9 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 
 ![Full Engineering Ops workspace with fictional board, terminal and agent sidebar](docs/images/demo-workspace.webp)
 
-*Full-window illustration based on the native UI. Ticket, project, PR and terminal content are fictional; this is not live integration or native acceptance evidence.*
+*Updated v0.3.6 full-window illustration. Projects, tickets, PRs, agent labels and terminal content are fictional; the images below are UI illustrations, not live screenshots or native acceptance evidence.*
 
-**v0.3.1 (beta)** · Source-available · Read-only integrations
+**v0.3.6 (beta)** · Source-available · Read-only integrations
 
 ## What it does
 
@@ -15,8 +15,22 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 - Switch between live Herdr agents in a vertical sidebar. See current ticket assignments, permission requests and owner decisions.
 - Keep terminal sessions in view. Resize the board and terminal panes using the native layout controls.
 - Inspect local sync health and distinguish current, cached, unavailable and fictional information.
+- Use Attention to review live requests, blockers and PR review signals, then open the actual native terminal.
+- Follow observed changes in Activity, with optional local history (off by default).
+- Use Digest and Projects for dated delivery totals and current ticket flow.
+- Search offline Help for setup, commands, retention and troubleshooting.
 
 Engineering Ops does not write to Linear or GitHub, grant approvals, launch agents, merge PRs or deploy software. This is an independent Herdr layout containing two custom mods, not a fork or official Herdr product.
+
+## A closer look
+
+| Activity history | Daily digest |
+| --- | --- |
+| [![Illustrative timeline](docs/images/demo-activity.webp)](docs/images/demo-activity.webp) | [![Illustrative delivery and attention metrics](docs/images/demo-digest.webp)](docs/images/demo-digest.webp) |
+| **Project dashboard** | **Searchable Help and About** |
+| [![Illustrative project ticket flow](docs/images/demo-projects.webp)](docs/images/demo-projects.webp) | [![Illustrative Help center](docs/images/demo-help.webp)](docs/images/demo-help.webp) |
+
+Click an image to see the full-size illustration.
 
 ## Try the demo first
 
@@ -47,7 +61,7 @@ You need Herdr desktop (not the TUI), its core runtime and Python 3.10+. Node.js
 
 Read [integration setup](docs/CONNECT.md) before using a token. The provider scripts run visibly in a terminal, prompt for credentials locally, and retain only scoped metadata in the app home. They support manual snapshots and foreground polling. The desktop mod reads those files.
 
-**Compatibility:** the demo and native mod checks have been exercised on Herdr desktop for Windows, including version 0.1.21. Live Linear and GitHub synchronization, project selection, PR history, automatic UI refresh and manual Reload have been exercised on Windows with foreground workers in WSL. Automated tests cover JavaScript and Python; CI runs on Linux and Windows. Native Linux and macOS desktop behavior has not yet been verified. No automatic startup is included.
+**Compatibility:** the demo and native mod checks have been exercised on Herdr desktop for Windows, including version 0.1.21. Live Linear and GitHub synchronization, project selection, PR history, automatic UI refresh and manual Reload have been exercised on Windows with foreground workers in WSL. Automated tests cover JavaScript and Python; CI runs on Linux and Windows. The v0.3.6 development candidate passed both interactive native Windows mod checks; the pilot rendered Board, Activity with saved history, Digest, Projects, and searchable Help across the development candidates. The final public export changes the version and adds a desktop-only availability notice in Help. Automated tests and native pilot screenshots are not a production assurance. Native Linux and macOS desktop behavior has not yet been verified. No automatic startup is included.
 
 ## Ticket navigation
 
@@ -57,6 +71,14 @@ Click a linked ticket ID to open the original Linear issue in your browser. Link
 
 Choose **Settings**, then the native Herdr **Look** options to select a light or dark appearance. The board and agent sidebar follow Herdr's selected appearance and theme, including the semantic lane and status colors. Terminal programs can have their own color settings.
 
+## Activity, reports and Help
+
+Open **Activity** for observed agent, Linear and GitHub changes. By default, only the current session's recent observations are kept. Opt in to 1, 7 or 30 days of local history if desired; up to 500 reduced observations are stored in plaintext under the Herdr app home. See [activity and privacy](docs/ACTIVITY.md). Activity is not an audit log.
+
+Open **Digest** or **Projects** to switch between Today and Last 7 days. Counts represent available, scoped snapshots rather than a complete delivery audit. See [reporting](docs/REPORTING.md).
+
+**Help**, at the top right, includes searchable offline docs and generic command examples. The Android companion and mobile bridge are separate, not included in this desktop release.
+
 ## Documentation
 
 - [Herdr gallery layout and rebuild recipe](engineering-ops/RECIPE.md)
@@ -65,6 +87,9 @@ Choose **Settings**, then the native Herdr **Look** options to select a light or
 - [Integration setup](docs/CONNECT.md)
 - [Configuration and architecture](docs/INTEGRATION_CONFIG.md)
 - [Agent reporting](docs/AGENTS.md)
+- [Attention Center](docs/ATTENTION.md)
+- [Activity history and privacy](docs/ACTIVITY.md)
+- [Digest and project dashboard](docs/REPORTING.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md)
 - [Release notes](CHANGELOG.md)
