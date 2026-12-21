@@ -7,3 +7,5 @@ Include the affected revision, a description, a reproducible example using fabri
 The application is designed to make read-only provider requests and retain local scoped metadata. Use least-privilege provider credentials and an isolated test profile. Review commits and protect your app home. Stop on endpoint protection alerts instead of bypassing them.
 
 We acknowledge reports as maintainer availability permits. This project does not promise a formal response-time SLA.
+
+Activity history is an optional, bounded plaintext local store, disabled by default. It contains reduced scoped observations rather than terminal output or credentials. See [activity and privacy](docs/ACTIVITY.md); protect the app-home data directory and its backups.

@@ -27,7 +27,7 @@ const pr=(number,extra={})=>({number,title:'Example PR',ticketKey:'DEV-1',headSh
 const github={version:1,source:'github',repository:'example-org/nimbus',project:'Project Nimbus',fetchedAt:now,prs:[pr(1,{draft:true,checks:'FAILURE'}),pr(2,{review:'REVIEW_REQUIRED'}),pr(3,{state:'MERGED',closedAt:now})]};
 const list=[{address:'t1',pane:'p1',title:'DEV-2 work',tab_name:'DEV-1',pane_name:'Example QA',space_name:'Example Workspace',status:'working',program:{name:'Codex'},focused:true}];
 const theme=new Proxy({},{get:(_,p)=>String(p)});
-function view({nativeLink=true,modName='engineering-ops',props=undefined,agentList=list,sharedState=new Map(),sharedAvailable=true,terminalList=[],localFiles=null,appearance={dark:true}}={}){
+function view({nativeLink=true,modName='engineering-ops',props=undefined,agentList=list,sharedState=new Map(),sharedAvailable=true,terminalList=[],localFiles=null,appearance={dark:true},onRun=null}={}){
   const calls=[];let checking=true;
   const kit={View:class{},div:()=>element()};
   const base={h_flex:()=>element('row'),v_flex:()=>element('column'),
@@ -35,7 +35,7 @@ function view({nativeLink=true,modName='engineering-ops',props=undefined,agentLi
     Input:{new:state=>element('input').state(state)},
     TextView:{markdown:(id,md)=>element('markdown').id(id).child(md)}};
   if(nativeLink) base.Link={new:id=>element('link').id(id)};
-  const herdr={agents:()=>agentList,terminals:()=>terminalList,panes:()=>[{pane:'p1',branch:'main'}],appHome:()=>'/fabricated',readTextFile(path){if(localFiles)return localFiles.get(path)??null;throw new Error('Unexpected file read');},writeTextFile(path,value,expected){if(!localFiles)throw new Error('Unexpected file write');if((localFiles.get(path)??null)!==expected)throw new Error('Conflict');localFiles.set(path,value);},checking:()=>checking,theme:()=>theme,settings:()=>appearance,commands:()=>[{name:'layout.resize'},{name:'pane.rename'}],run:(name,args)=>calls.push([name,args])};
+  const herdr={agents:()=>agentList,terminals:()=>terminalList,panes:()=>[{pane:'p1',branch:'main'}],appHome:()=>'/fabricated',readTextFile(path){if(localFiles)return localFiles.get(path)??null;throw new Error('Unexpected file read');},writeTextFile(path,value,expected){if(!localFiles)throw new Error('Unexpected file write');if((localFiles.get(path)??null)!==expected)throw new Error('Conflict');localFiles.set(path,value);},checking:()=>checking,theme:()=>theme,settings:()=>appearance,commands:()=>[{name:'layout.resize'},{name:'pane.rename'}],run:(name,args)=>{calls.push([name,args]);onRun?.(name,args);}};
   if(sharedAvailable){herdr.shared=key=>sharedState.get(key);herdr.setShared=(key,value)=>{sharedState.set(key,value);};}
   const src=fs.readFileSync(new URL(`../mods/${modName}/main.js`,import.meta.url),'utf8')
     .replace(/^import .*;\n/gm,'')
@@ -867,4 +867,357 @@ test('search selects a matching narrow lane without leaving the default review p
  assert.ok(id(board.render(cx),'lane-column-review'));
  click(board.render(cx),'ops-search-clear');
  assert.ok(!id(board.render(cx),'lane-column-review'));
+});
+
+test('Attention details shows verified agent, ticket, status and related PRs; changed turn falls back',async()=>{
+ const a={...list[0],status:'blocked'};
+ const terminalList=[{address:a.address,state:'live',turn:3,status:'blocked',report:{state:'blocked',kind:'question'},labels:{[model.REPORTED_TICKET_LABEL]:'DEV-1'}}];
+ const {instance:v,calls}=view({agentList:[a],terminalList});
+ click(v.render(cx),'ops-inbox');
+ let tree=v.render(cx);
+ assert.match(strings(tree),/Question/);
+ click(tree,'attention-details-0');
+ tree=v.render(cx);
+ const detail=id(tree,'ops-attention-detail');
+ assert.ok(detail);assert.match(strings(detail),/Example QA/);assert.match(strings(detail),/Question/);
+ assert.match(strings(detail),/DEV-1/);assert.match(strings(detail),/In Review/);
+ assert.ok(id(tree,'attention-related-pr-1'));assert.ok(id(tree,'attention-related-pr-2'));
+ assert.ok(!id(tree,'attention-related-pr-3'));
+ assert.deepEqual(calls,[],'opening details does not interact with the terminal');
+ await click(tree,'attention-detail-open-terminal');
+ assert.deepEqual(calls,[['layout.select',{stack:'ops-terminal-stack',child:'ops-agent'}],['agent.focus',{terminal:'t1'}]]);
+ terminalList[0]={...terminalList[0],turn:4};
+ tree=v.render(cx);
+ assert.ok(!id(tree,'ops-attention-detail'));assert.match(strings(tree),/no longer current/);
+});
+test('Attention stale or changed source disables related context and old terminal click cannot focus a replacement',async()=>{
+ const a={...list[0],status:'blocked'};
+ const agentList=[a],terminalList=[{address:a.address,state:'live',turn:2,status:'blocked',report:{state:'blocked',kind:'permission'},labels:{[model.REPORTED_TICKET_LABEL]:'DEV-1'}}];
+ const {instance:v,calls}=view({agentList,terminalList});
+ click(v.render(cx),'ops-inbox');
+ click(v.render(cx),'attention-details-0');
+ let tree=v.render(cx);assert.ok(id(tree,'attention-related-pr-1'));
+ v.worker={phase:'error',updatedAt:now};tree=v.render(cx);
+ assert.match(strings(tree),/Cached: In Review/);assert.ok(!id(tree,'attention-related-pr-1'));
+ const oldTree=tree;
+ agentList[0]={...a,pane:'new-pane'};
+ await click(oldTree,'attention-detail-open-terminal');
+ assert.deepEqual(calls,[]);assert.match(strings(v.render(cx)),/Agent or request changed/);
+});
+
+
+test('Attention revalidates the native turn after selecting the terminal stack',async()=>{
+ const a={...list[0],status:'blocked'};
+ const terminalList=[{address:a.address,state:'live',turn:1,status:'blocked',report:{state:'blocked',kind:'question'}}];
+ const {instance:v,calls}=view({agentList:[a],terminalList,onRun:(name)=>{
+  if(name==='layout.select')terminalList[0]={...terminalList[0],turn:2};
+ }});
+ click(v.render(cx),'ops-inbox');click(v.render(cx),'attention-details-0');
+ await click(v.render(cx),'attention-detail-open-terminal');
+ assert.deepEqual(calls,[['layout.select',{stack:'ops-terminal-stack',child:'ops-agent'}]]);
+ assert.match(strings(v.render(cx)),/Agent or request changed/);
+});
+
+test('activity panel filters and safely opens current ticket context',()=>{
+ const {instance:v}=view();
+ const row={key:'DEV-1',label:'DEV-1',project:'Project Nimbus',ticket:'DEV-1',fields:{Status:'Queue'}};
+ const scope=JSON.stringify(v.config);
+ v.timeline.observe(scope,{Linear:[row]},'2026-12-19T12:00:00Z');
+ v.timeline.observe(scope,{Linear:[{...row,fields:{Status:'In Review'}}]},'2026-12-19T12:01:00Z');
+ click(v.render(cx),'ops-activity');
+ let tree=v.render(cx);assert.match(strings(tree),/Queue → In Review/);assert.ok(id(tree,'ops-activity-scroll'));
+ click(tree,'activity-source-Core');assert.match(strings(v.render(cx)),/No observed changes/);
+ click(v.render(cx),'activity-source-Linear');assert.ok(id(v.render(cx),'activity-open-0'));
+ click(v.render(cx),'activity-open-0');assert.equal(v.mode,'board');
+});
+
+test('desktop version is visible at wide and narrow widths and matches package metadata',()=>{
+ const {instance:v}=view();
+ const version=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
+ for(const width of [650,1400]){
+  v.width=width;assert.equal(strings(id(v.render(cx),'ops-app-version')),'v'+version);
+ }
+});
+test('activity retention opt-in, persistence across view restart, clear and disable',async()=>{
+ const prefix='/fabricated/data/engineering-ops/';
+ const config={version:1,linear:{team:'DEV',projects:['Project Nimbus']},github:null};
+ const files=new Map([[prefix+'integration-config.json',JSON.stringify(config)]]);
+ const {instance:v}=view({localFiles:files});
+ v.refresh(cx);await drainJobs();assert.ok(v.historyReady);
+ assert.equal(v.historyDays,0);assert.ok(!files.has(prefix+'activity-history.json'));
+ const row={key:'DEV-1',label:'DEV-1',project:'Project Nimbus',ticket:'DEV-1',fields:{Status:'Queue'}};
+ const scope=JSON.stringify(config);
+ v.timeline.observe(scope,{Linear:[row]},now);
+ v.timeline.observe(scope,{Linear:[{...row,fields:{Status:'In Review'}}]},now);
+ click(v.render(cx),'ops-activity');click(v.render(cx),'history-days-7');await drainJobs();
+ assert.equal(v.historyDays,7);assert.match(strings(v.render(cx)),/Local history/);
+ assert.match(files.get(prefix+'activity-history.json'),/In Review/);
+ const {instance:restarted}=view({localFiles:files});
+ restarted.refresh(cx);await drainJobs();click(restarted.render(cx),'ops-activity');
+ assert.equal(restarted.historyDays,7);assert.match(strings(restarted.render(cx)),/Saved/);
+ click(restarted.render(cx),'activity-details-0');assert.match(strings(restarted.render(cx)),/Saved · observed/);
+ click(restarted.render(cx),'history-clear');await drainJobs();
+ assert.equal(JSON.parse(files.get(prefix+'activity-history.json')).events.length,0);
+ assert.equal(restarted.historyDays,7);
+ click(restarted.render(cx),'history-days-0');await drainJobs();
+ assert.equal(files.get(prefix+'activity-history.json'),model.HISTORY_OFF);
+ assert.equal(restarted.historyDays,0);
+});
+test('history from another configured scope is invalidated without rendering old records',async()=>{
+ const prefix='/fabricated/data/engineering-ops/';
+ const old={version:1,linear:{team:'DEV',projects:['Project Nimbus']},github:null};
+ const next={version:1,linear:{team:'ENG',projects:['Project Harbor']},github:null};
+ const record=model.historyPayload(old,7,[{source:'Linear',key:'DEV-1',label:'DEV-1',project:'Project Nimbus',ticket:'DEV-1',field:'Status',before:'Queue',after:'Done',observedAt:now}]);
+ const files=new Map([[prefix+'integration-config.json',JSON.stringify(next)],[prefix+'activity-history.json',record]]);
+ const {instance:v}=view({localFiles:files});v.refresh(cx);await drainJobs();
+ click(v.render(cx),'ops-activity');assert.equal(v.historyDays,0);assert.equal(v.timeline.events.length,0);
+ assert.equal(files.get(prefix+'activity-history.json'),model.HISTORY_OFF);
+});
+test('competing local history writer pauses persistence without overwriting',async()=>{
+ const prefix='/fabricated/data/engineering-ops/';
+ const config={version:1,linear:{team:'DEV',projects:['Project Nimbus']},github:null};
+ const files=new Map([[prefix+'integration-config.json',JSON.stringify(config)]]);
+ const {instance:v}=view({localFiles:files});v.refresh(cx);await drainJobs();
+ click(v.render(cx),'ops-activity');click(v.render(cx),'history-days-7');await drainJobs();
+ files.set(prefix+'activity-history.json','other writer');
+ v.refresh(cx);await drainJobs();
+ assert.equal(files.get(prefix+'activity-history.json'),'other writer');
+ assert.equal(v.historyDays,0);assert.match(strings(v.render(cx)),/Saved history paused/);
+});
+
+test('activity uses compact grouped rows, retains narrow controls, and expands only the selected details',()=>{
+ const {instance:v}=view();
+ const date=new Date(2026,11,19,16,13,37);
+ const now=date.toISOString(), earlier=new Date(2026,11,18,9,20).toISOString();
+ const e={source:'Linear',key:'DEV-1',label:'DEV-1',project:'Project Nimbus',ticket:'DEV-1',field:'Status',before:'Queue',after:'In Review',observedAt:now};
+ v.timeline.scope=JSON.stringify(v.config);
+ v.timeline.events=[e,{...e,observedAt:earlier}];
+ v.snapshot.issues=[{...issue,url:'https://linear.app/example/issue/DEV-1/example-issue'}];
+ v.mode='activity';v.historyReady=true;v.historyDays=7;
+ v.width=1400;
+ let tree=v.render(cx);
+ assertBoundedToolbar(tree,'ops-activity-filters');
+ assert.ok(!id(tree,'ops-history-controls'));
+ assert.ok(id(tree,'history-days-7'));
+ assert.ok(id(tree,'activity-day-0'));assert.ok(id(tree,'activity-day-1'));
+ assert.match(strings(tree),/4:13 PM/);assert.match(strings(tree),/9:20 AM/);
+ assert.doesNotMatch(strings(tree),/2026-12-19T/);
+ assert.ok(!id(tree,'activity-detail-0'));assert.ok(!id(tree,'activity-detail-1'));
+ assert.ok(id(tree,'activity-ticket-0'));
+ click(tree,'activity-details-0');tree=v.render(cx);
+ assert.ok(id(tree,'activity-detail-0'));assert.ok(!id(tree,'activity-detail-1'));
+ assert.match(strings(id(tree,'activity-detail-0')),/4:13:37 PM \(local\)/);
+ click(tree,'activity-details-1');tree=v.render(cx);
+ assert.ok(!id(tree,'activity-detail-0'));assert.ok(id(tree,'activity-detail-1'));
+ v.width=650;tree=v.render(cx);
+ assertBoundedToolbar(tree,'ops-history-controls');
+ assert.ok(id(tree,'activity-summary-0'));assert.ok(id(tree,'activity-details-0'));
+ click(tree,'activity-source-Core');
+ assert.equal(v.activityExpanded,null);
+ assert.match(strings(v.render(cx)),/No observed changes/);
+});
+test('current agent Attention link is shown only for a current signal and cannot route on a stale click',()=>{
+ const {instance:v}=view();
+ const event={source:'Core',key:'agent-key',label:'Example QA',project:'Project Nimbus',ticket:'DEV-1',field:'Status',before:'done',after:'working',observedAt:now};
+ v.timeline.scope=JSON.stringify(v.config);v.timeline.events=[event];v.mode='activity';
+ let fields={Status:'working',Attention:'Not reported','Decision needed':'Not reported'};
+ v.activityCurrent=()=>({Core:[{key:event.key,project:event.project,fields}],Linear:[]});
+ let tree=v.activityPanel(theme,true,'');
+ assert.ok(!id(tree,'activity-open-0'));
+ fields={...fields,Status:'blocked',Attention:'Approval requested'};
+ tree=v.activityPanel(theme,true,'');
+ assert.match(strings(id(tree,'activity-open-0')),/Attention/);
+ fields={Status:'working',Attention:'Not reported','Decision needed':'Not reported'};
+ click(tree,'activity-open-0');assert.equal(v.mode,'activity');
+ fields={...fields,Attention:'Question'};
+ tree=v.activityPanel(theme,true,'');click(tree,'activity-open-0');assert.equal(v.mode,'inbox');
+ v.timeline.events=[{...event,archived:true}];
+ assert.ok(!id(v.activityPanel(theme,true,''),'activity-open-0'));
+});
+
+test('large board renders bounded pages with full lane counts and exact PR badges',()=>{
+ const {instance:v}=view();
+ v.snapshot.issues=Array.from({length:220},(_,i)=>({...issue,identifier:'DEV-'+(i+1),status:'Backlog',statusType:'backlog'}));
+ v.githubSnapshot={...github,prs:Array.from({length:1000},(_,i)=>pr(i+1,{ticketKey:'DEV-'+(i%220+1)}))};
+ v.showBacklog=true;v.width=1400;
+ let tree=v.render(cx);
+ const count=()=>flatten(tree).filter(n=>typeof n!=='string'&&n.props?.id?.startsWith('issue-')).length;
+ assert.equal(count(),30);
+ assert.match(strings(id(tree,'lane-column-backlog')),/220/);
+ assert.ok(id(tree,'lane-next-backlog'));
+ const old=flatten(tree).filter(n=>typeof n!=='string'&&n.props?.id?.startsWith('issue-')).map(n=>n.props.id);
+ click(tree,'lane-next-backlog');tree=v.render(cx);
+ assert.equal(count(),30);assert.ok(id(tree,'lane-prev-backlog'));
+ assert.ok(old.every(k=>!id(tree,k)));
+ assert.ok(flatten(tree).some(n=>typeof n!=='string'&&n.props?.id?.startsWith('pr-card-')));
+});
+test('activity bounds native rows to 30 while allowing all 500 retained events to be browsed',()=>{
+ const {instance:v}=view();
+ v.mode='activity';v.width=1400;v.timeline.limit=500;v.historyDays=7;
+ v.timeline.scope=JSON.stringify(v.config);
+ v.timeline.events=Array.from({length:500},(_,i)=>({source:'Linear',key:'DEV-1',label:'DEV-1',project:'Project Nimbus',ticket:'DEV-1',field:'Status',before:'Queue',after:'Done',observedAt:new Date(Date.now()-i*1000).toISOString()}));
+ const count=tree=>flatten(tree).filter(n=>typeof n!=='string'&&/^activity-event-\d+$/.test(n.props?.id||'')).length;
+ let tree=v.render(cx);
+ assert.equal(count(tree),30);assert.match(strings(tree),/500 changes/);assert.match(strings(tree),/Page 1 of 17/);
+ click(tree,'activity-next');tree=v.render(cx);
+ assert.equal(count(tree),30);assert.match(strings(tree),/Page 2 of 17/);
+ click(tree,'activity-source-Core');tree=v.render(cx);
+ assert.equal(count(tree),0);assert.equal(v.activityPage,0);
+});
+
+test('history save count is confirmed, and invalid records pause without overwriting the file',async()=>{
+ const prefix='/fabricated/data/engineering-ops/';
+ const config={version:1,linear:{team:'DEV',projects:['Project Nimbus']},github:null};
+ const path=prefix+'activity-history.json';
+ const event={source:'Linear',key:'DEV-1',label:'DEV-1',project:'Project Nimbus',ticket:'DEV-1',field:'Status',before:'Queue',after:'Done',observedAt:now};
+ const raw=model.historyPayload(config,7,[event]);
+ const files=new Map([[prefix+'integration-config.json',JSON.stringify(config)],[path,raw]]);
+ const {instance:v}=view({localFiles:files});v.refresh(cx);await drainJobs();
+ click(v.render(cx),'ops-activity');
+ assert.equal(v.historySavedCount,1);assert.match(strings(v.render(cx)),/1\/500 saved/);
+ click(v.render(cx),'history-clear');await drainJobs();
+ assert.equal(v.historySavedCount,0);assert.match(strings(v.render(cx)),/0\/500 saved/);
+ const damaged=JSON.parse(raw);damaged.events[0].field='Unrecognized';const bad=JSON.stringify(damaged);
+ files.set(path,bad);
+ const {instance:restarted}=view({localFiles:files});restarted.refresh(cx);await drainJobs();
+ click(restarted.render(cx),'ops-activity');
+ assert.match(strings(restarted.render(cx)),/Saved history unavailable/);
+ assert.equal(restarted.historySavedCount,0);assert.equal(restarted.timeline.events.length,0);
+ assert.equal(files.get(path),bad);
+});
+
+test('digest and project report navigate in native view stub, preserve source coverage and use scoped counts',()=>{
+ const {instance:v}=view();v.snapshot={...v.snapshot,scope:v.config};v.githubSnapshot={...v.githubSnapshot,scope:v.config};
+ click(v.render(cx),'ops-digest');
+ let tree=v.render(cx);
+ assert.match(strings(id(tree,'ops-report')),/Daily digest.*Tickets completed.*PRs merged.*Failing CI now/);
+ click(tree,'report-week');
+ assert.match(strings(v.render(cx)),/Delivery · Last 7 days/);
+ click(v.render(cx),'ops-projects');tree=v.render(cx);
+ assert.match(strings(id(tree,'ops-report')),/Project Nimbus.*Project Harbor.*Not configured/);
+ const flow=id(tree,'report-flow-0');assert.ok(flow);
+ assert.match(strings(flow),/In progress.*1/);
+ const tracks=flatten(flow).filter(n=>n?.props?.h===7&&n.kind==='row');
+ assert.equal(tracks.length,4);
+ assert.ok(tracks.some(n=>n.kids.length===1&&n.kids[0].props.w===n.props.w));
+ assert.ok(tracks.some(n=>n.kids.length===0));
+ v.worker={phase:'error',updatedAt:now,message:'Test failure'};
+ const unavailable=id(v.render(cx),'report-flow-0');
+ assert.match(strings(unavailable),/Not current/);
+ assert.equal(flatten(unavailable).filter(n=>n?.props?.h===7).length,0);
+ v.worker={phase:'idle',updatedAt:now,lastSuccessAt:now};
+ click(tree,'report-board-1');assert.equal(v.mode,'board');assert.equal(v.project,'Project Harbor');
+ v.width=600;click(v.render(cx),'ops-projects');assert.ok(id(v.render(cx),'ops-report'));
+});
+
+test('report metric tiles form responsive rows with no placeholder after the last tile',()=>{
+ const {instance:v}=view();
+ v.snapshot={...v.snapshot,scope:v.config};v.githubSnapshot={...v.githubSnapshot,scope:v.config};
+ v.mode='digest';
+ for(const [width,expected] of [[1600,[2,5]],[1200,[2,3,2]],[600,[2,2,2,1]],[320,[1,1,1,1,1,1,1]]]){
+   v.width=width;
+   const tree=id(v.render(cx),'ops-report');
+   const rows=flatten(tree).filter(n=>n?.kind==='row'&&n.kids?.length>0&&n.kids.every(k=>k?.props?.min_h===52));
+   assert.deepEqual(rows.map(r=>r.kids.length),expected);
+   for(const row of rows){
+     assert.equal(row.props.w_full,undefined); // builder records no-arg calls as undefined
+     assert.ok(Object.hasOwn(row.props,'w_full'));
+     assert.ok(Object.hasOwn(row.props,'items_stretch'));
+     assert.ok(row.kids.every(k=>Object.hasOwn(k.props,'flex_1')));
+   }
+ }
+});
+
+
+test('wide reports pair related panels, expand flow tracks, and retain narrow stacking',()=>{
+ const {instance:v}=view();
+ v.snapshot={...v.snapshot,scope:v.config};
+ v.githubSnapshot={...v.githubSnapshot,scope:v.config};
+ v.mode='digest';v.width=1600;
+ let tree=v.render(cx);
+ for(const [row,left,right] of [
+  ['report-summary-row','report-delivery-card','report-attention-card'],
+  ['report-recents-row','report-completed-card','report-merged-card']
+ ]){
+  const panel=id(tree,row);assert.equal(panel.kind,'row');assert.ok(Object.hasOwn(panel.props,'items_start'));
+  assert.deepEqual(panel.kids.map(k=>k.props.id),[left,right]);
+ }
+ v.width=600;tree=v.render(cx);
+ assert.ok(!id(tree,'report-summary-row'));assert.ok(!id(tree,'report-recents-row'));
+ assert.ok(id(tree,'report-delivery-card'));assert.ok(id(tree,'report-attention-card'));
+ v.mode='projects';v.width=320;tree=v.render(cx);
+ const trackWidth=tree=>flatten(id(tree,'report-flow-0')).find(n=>n?.props?.h===7&&n.kind==='row').props.w;
+ const narrowTrack=trackWidth(tree);
+ assert.ok(!id(tree,'report-project-main-0'));
+ v.width=1600;tree=v.render(cx);
+ assert.equal(id(tree,'report-project-main-0').kind,'row');
+ assert.ok(Object.hasOwn(id(tree,'report-project-main-0').props,'items_start'));
+ assert.ok(trackWidth(tree)>narrowTrack);
+ assert.match(strings(id(tree,'report-flow-0')),/In progress.*1/);
+ assert.ok(id(tree,'report-board-0'));assert.ok(id(tree,'report-prs-0'));
+});
+
+test('Help & About uses right-side placement, responsive topics and returns to the prior view',()=>{
+ const {instance:v,calls}=view();
+ v.mode='digest';v.reportPeriod='7d';
+ const scope=JSON.stringify(v.config),period=v.reportPeriod;
+ for(const width of [1600,600,320]){
+   v.width=width;
+   const home=v.render(cx);
+   const toolbar=id(home,'ops-title-row'),row=toolbar.kids[0];
+   assert.equal(row.kids.at(-1).props.id,'ops-help');
+   click(home,'ops-help');
+   let tree=v.render(cx),help=id(tree,'ops-help-panel');
+   assert.ok(help);assert.equal(v.mode,'help');
+   assert.match(strings(help),/Help & About/);
+   assert.ok(strings(help).includes('Engineering Ops v'+model.APP_VERSION));
+   assert.equal(id(help,'help-topic-menu').kind,width>=760?'column':'row');
+   assert.equal(Boolean(id(help,'help-columns')),width>=760);
+   assert.ok(id(help,'help-search-input'));
+   click(tree,'help-topic-integrations');tree=v.render(cx);help=id(tree,'ops-help-panel');
+   assert.ok(strings(help).includes('python3 scripts/portable_linear.py --home /path/to/app-home discover'));
+   assert.ok(!strings(help).includes('python3 bridge/pairing.py status'));
+   click(tree,'help-topic-mobile');tree=v.render(cx);help=id(tree,'ops-help-panel');
+   assert.ok(strings(help).includes('python3 bridge/pairing.py status'));
+   assert.ok(strings(help).includes('Do not expose the bridge port to the internet.'));
+   click(tree,'help-topic-support');tree=v.render(cx);help=id(tree,'ops-help-panel');
+   assert.ok(strings(help).includes('herdr-app check /path/to/staged/mods/engineering-ops-agents'));
+   assert.ok(!strings(help).includes('/fabricated'));
+   assert.equal(JSON.stringify(v.config),scope);
+   click(tree,'help-back');
+   assert.equal(v.mode,'digest');assert.equal(v.reportPeriod,period);
+ }
+ click(v.render(cx),'ops-help');click(v.render(cx),'ops-help');
+ assert.equal(v.mode,'digest');
+ assert.equal(calls.length,0);
+ click(v.render(cx),'ops-help');click(v.render(cx),'help-topic-history');
+ click(v.render(cx),'help-section-history-0-open');
+ assert.equal(v.mode,'activity');
+});
+
+test('Help search matches headings, prose and commands without changing shared board search',()=>{
+ const sharedState=new Map([[model.SEARCH_KEY,'DEV-1']]);
+ const {instance:v,calls}=view({sharedState});
+ v.width=1600;v.mode='board';
+ click(v.render(cx),'ops-help');
+ v.helpSearchInput.set_value('PAIRING.PY STATUS');
+ let tree=v.render(cx),help=id(tree,'ops-help-panel');
+ assert.match(strings(help),/Search results.*1 matching section/);
+ assert.ok(strings(help).includes('python3 bridge/pairing.py status'));
+ assert.ok(!strings(help).includes('python3 scripts/portable_linear.py'));
+ const result=flatten(help).find(n=>n?.props?.id?.startsWith('help-result-mobile-')&&!n.props.id.endsWith('-open'));
+ assert.ok(result);click(tree,result.props.id);
+ assert.equal(v.helpTopic,'mobile');assert.equal(v.helpQuery,'');
+ assert.ok(strings(id(v.render(cx),'help-article')).includes('Connect the Android companion'));
+ v.helpSearchInput.set_value('plaintext history');
+ assert.match(strings(id(v.render(cx),'help-article')),/What is saved.*activity-history.json/);
+ v.helpSearchInput.set_value('xyz-no-help-section-xyz');
+ tree=v.render(cx);assert.match(strings(id(tree,'help-article')),/No matching help sections/);
+ click(tree,'help-clear-search');assert.equal(v.helpQuery,'');
+ v.helpSearchInput.set_value('github watcher');
+ assert.match(strings(id(v.render(cx),'help-article')),/GitHub watcher/);
+ click(v.render(cx),'help-topic-overview');assert.equal(v.helpQuery,'');
+ assert.equal(sharedState.get(model.SEARCH_KEY),'DEV-1');
+ assert.equal(calls.length,0);
+ click(v.render(cx),'help-back');assert.equal(v.mode,'board');
 });

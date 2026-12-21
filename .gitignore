@@ -23,6 +23,7 @@ sync-request.json
 portable-linear-status.json
 portable-github-status.json
 portable-sync-request.json
+activity-history.json
 sync-stop
 github-stop
 sync.lock
