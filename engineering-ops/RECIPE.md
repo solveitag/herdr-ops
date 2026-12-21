@@ -4,7 +4,7 @@ Engineering Ops for Herdr is a local command center for AI-assisted engineering,
 
 ![Engineering Ops](preview.png)
 
-*Preview: v0.3.6, illustrated with fictional data rather than a live session capture.*
+*Preview: Desktop v0.3.6 and Android v0.1.13, shown with fictional illustrative data rather than live session captures.*
 
 ## Android companion
 
