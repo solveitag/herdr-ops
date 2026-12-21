@@ -1,8 +1,10 @@
 # Engineering Ops
 
-A full Herdr layout for a read-only engineering workspace: a Linear Kanban board above the native terminal, a live agent sidebar on the right, and optional GitHub PR and check visibility. Keep the user's existing terminal sessions, settings, keybindings and control over every decision. The updated v0.3.6 preview uses fictional illustrative data, not a captured native session.
+Engineering Ops for Herdr is a local command center for AI-assisted engineering, with a desktop layout and a separate Android companion app. Track live coding agents, Linear tickets, GitHub pull requests and CI checks, see what needs your attention, and review recent activity, daily delivery metrics and project dashboards. On your phone, monitor the same scoped work through an authenticated SSH connection, with no hosted relay. Provider integrations are read-only, and your existing Herdr sessions, settings and keybindings stay intact.
 
 ![Engineering Ops](preview.png)
+
+*Preview: v0.3.6, illustrated with fictional data rather than a live session capture.*
 
 ## Android companion
 
