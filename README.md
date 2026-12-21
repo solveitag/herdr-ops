@@ -1,6 +1,10 @@
-# Engineering Ops for Herdr
+# Engineering Ops for Herdr (Desktop)
+
+<img src="docs/images/engineering-ops-icon.svg" alt="Engineering Ops icon" width="64" />
 
 A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your Linear work, GitHub pull requests, and coding agents in one native workspace.
+
+**Android companion:** [Engineering Ops for Herdr, Android](https://github.com/solveitag/herdr-ops-android). Monitor the same scoped engineering work securely on your phone.
 
 ![Full Engineering Ops workspace with fictional board, terminal and agent sidebar](docs/images/demo-workspace.webp)
 
@@ -77,7 +81,7 @@ Open **Activity** for observed agent, Linear and GitHub changes. By default, onl
 
 Open **Digest** or **Projects** to switch between Today and Last 7 days. Counts represent available, scoped snapshots rather than a complete delivery audit. See [reporting](docs/REPORTING.md).
 
-**Help**, at the top right, includes searchable offline docs and generic command examples. The Android companion and mobile bridge are separate, not included in this desktop release.
+**Help**, at the top right, includes searchable offline docs and generic command examples. The [Android companion and mobile bridge](https://github.com/solveitag/herdr-ops-android) are separate from this desktop release. For public desktop v0.3.6 use the supervised standalone bridge alongside the existing provider workers; the optional combined service console requires a newer desktop version.
 
 ## Documentation
 
