@@ -6,9 +6,9 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 
 **Android companion:** [Engineering Ops for Herdr, Android](https://github.com/solveitag/herdr-ops-android). Monitor the same scoped engineering work securely on your phone.
 
-![Engineering Ops v0.3.8 with fictional board, terminal and agent sidebar](docs/images/demo-workspace-v038.png)
+![Engineering Ops v0.3.9 with fictional board, terminal and current agent assignment reports](docs/images/demo-workspace-v039.png)
 
-*The v0.3.8 workspace illustration uses fictional projects, tickets, PRs, agent labels and terminal content. It is not a live screenshot or native acceptance evidence. The supporting Activity, Digest, Projects and Help illustrations below show the earlier v0.3.6 design. Images do not show the new v0.3.9 reporting behavior.*
+*The v0.3.9 workspace illustration uses fictional projects, tickets, PRs, agent labels and terminal content to show explicit assignment reporting and background agents. It is not a live screenshot or native acceptance evidence. The supporting Activity, Digest, Projects and Help illustrations below show the earlier v0.3.6 design; Integration Health shows v0.3.8.*
 
 **v0.3.9 (beta)** · Source-available · Read-only integrations
 
