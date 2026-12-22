@@ -10,7 +10,7 @@ Consolidates the workspace recovery and integration health improvements since v0
 - Compact responsive health cards, one expanded evidence panel, higher-contrast light-mode surfaces and aligned controls; native terminal colors and dark theme settings remain unchanged.
 - A side-by-side installer option creates version-named layouts and mods without overwriting prior versions or switching the active layout.
 
-The Windows/WSL development pilot was owner-confirmed for native recovery, wide light-mode screens and bridge observation/expiry while Android stayed connected. Final public-export native and CI checks are separate. The Android companion remains separately installed; its v0.1.13 beta does not need an update for this desktop candidate.
+The Windows/WSL development pilot was owner-confirmed for native recovery, wide light-mode screens and bridge observation/expiry while Android stayed connected. Both final v0.3.8 version-named mods passed native checks in an isolated profile from a normal Windows PowerShell session. The approved gallery illustration is refreshed with the light-mode desktop and unchanged Android companion; it contains fictional data only. The Android companion remains separately installed; its v0.1.13 beta does not need an update for this desktop candidate.
 
 ## 0.3.6 (beta)
 
