@@ -4,7 +4,7 @@ Engineering Ops for Herdr is a local command center for AI-assisted engineering,
 
 ![Engineering Ops](preview.png)
 
-*Fictional demo illustrations: Desktop v0.3.8 and Android v0.1.13. No live session captures.*
+*Fictional demo illustrations: Desktop v0.3.9 and Android v0.1.16. No live session captures.*
 
 ## Android companion
 
@@ -12,7 +12,7 @@ Engineering Ops for Herdr is a local command center for AI-assisted engineering,
 
 ## Current assignment reporting
 
-Desktop v0.3.9 and Android v0.1.16 support opt-in [explicit assignment reporting](../docs/CURRENT_TICKET_REPORTING.md) from reviewed Codex and Claude Code prompt hooks. Current ticket IDs and scoped Linear titles update together. Live background agents appear in the desktop rail without attached panes, but cannot be focused or renamed there. Historical or unconfirmed reports are not current. The preview above remains an older fictional illustration.
+Desktop v0.3.9 and Android v0.1.16 support opt-in [explicit assignment reporting](../docs/CURRENT_TICKET_REPORTING.md) from reviewed Codex and Claude Code prompt hooks. Current ticket IDs and scoped Linear titles update together. Live background agents appear in the desktop rail without attached panes, but cannot be focused or renamed there. Historical or unconfirmed reports are not current. The preview above illustrates matching ticket IDs and scoped titles across desktop and Android, a background agent without an attached pane, and an unknown current assignment.
 
 ## What you see
 
