@@ -24,6 +24,8 @@ portable-linear-status.json
 portable-github-status.json
 portable-sync-request.json
 activity-history.json
+services-profile.json
+bridge-health.json
 sync-stop
 github-stop
 sync.lock

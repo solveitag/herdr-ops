@@ -19,7 +19,8 @@ function element(kind='div'){
   return proxy;
 }
 const pendingJobs=[];
-const cx={notify(){},timer:{every(){}},spawn(fn){const job=Promise.resolve(fn(cx));pendingJobs.push(job);return job;}};
+const clipboard=[];
+const cx={write_to_clipboard(value){clipboard.push(value);},notify(){},timer:{every(){}},spawn(fn){const job=Promise.resolve(fn(cx));pendingJobs.push(job);return job;}};
 async function drainJobs(){while(pendingJobs.length)await Promise.all(pendingJobs.splice(0));}
 const now=new Date().toISOString();
 const issue={identifier:'DEV-1',title:'Example issue with a long title that should wrap naturally',priority:2,project:'Project Nimbus',status:'In Review',statusType:'started',updatedAt:now,completedAt:null};
@@ -27,15 +28,18 @@ const pr=(number,extra={})=>({number,title:'Example PR',ticketKey:'DEV-1',headSh
 const github={version:1,source:'github',repository:'example-org/nimbus',project:'Project Nimbus',fetchedAt:now,prs:[pr(1,{draft:true,checks:'FAILURE'}),pr(2,{review:'REVIEW_REQUIRED'}),pr(3,{state:'MERGED',closedAt:now})]};
 const list=[{address:'t1',pane:'p1',title:'DEV-2 work',tab_name:'DEV-1',pane_name:'Example QA',space_name:'Example Workspace',status:'working',program:{name:'Codex'},focused:true}];
 const theme=new Proxy({},{get:(_,p)=>String(p)});
-function view({nativeLink=true,modName='engineering-ops',props=undefined,agentList=list,sharedState=new Map(),sharedAvailable=true,terminalList=[],localFiles=null,appearance={dark:true},onRun=null}={}){
-  const calls=[];let checking=true;
+function view({nativeLink=true,modName='engineering-ops',props=undefined,agentList=list,sharedState=new Map(),sharedAvailable=true,terminalList=[],localFiles=null,appearance={dark:true},onRun=null,spaceList=null,machineList=null,paneList=null,serviceCommands=true,nativeHome='/fabricated',folderPicker=null}={}){
+  const calls=[];let checking=true;let stackChild="ops-workspace";
   const kit={View:class{},div:()=>element()};
   const base={h_flex:()=>element('row'),v_flex:()=>element('column'),
     InputState:{new:({value='',placeholder})=>{let current=value;const handlers={};return {placeholder,focused:false,focus(){this.focused=true;},value:()=>current,on:(event,fn)=>{handlers[event]=fn;},set_value:v=>{current=v;handlers.change?.({},cx);}};}},
     Input:{new:state=>element('input').state(state)},
     TextView:{markdown:(id,md)=>element('markdown').id(id).child(md)}};
   if(nativeLink) base.Link={new:id=>element('link').id(id)};
-  const herdr={agents:()=>agentList,terminals:()=>terminalList,panes:()=>[{pane:'p1',branch:'main'}],appHome:()=>'/fabricated',readTextFile(path){if(localFiles)return localFiles.get(path)??null;throw new Error('Unexpected file read');},writeTextFile(path,value,expected){if(!localFiles)throw new Error('Unexpected file write');if((localFiles.get(path)??null)!==expected)throw new Error('Conflict');localFiles.set(path,value);},checking:()=>checking,theme:()=>theme,settings:()=>appearance,commands:()=>[{name:'layout.resize'},{name:'pane.rename'}],run:(name,args)=>{calls.push([name,args]);onRun?.(name,args);}};
+  const herdr={agents:()=>agentList,terminals:()=>terminalList,panes:()=>paneList??[{pane:'p1',branch:'main'}],appHome:()=>nativeHome,readTextFile(path){if(localFiles)return localFiles.get(path)??null;throw new Error('Unexpected file read');},writeTextFile(path,value,expected){if(!localFiles)throw new Error('Unexpected file write');if((localFiles.get(path)??null)!==expected)throw new Error('Conflict');localFiles.set(path,value);},checking:()=>checking,theme:()=>theme,settings:()=>appearance,commands:()=>[{name:'layout.resize'},{name:'pane.rename'},{name:'layout.select'},{name:'space.select'},...(serviceCommands?[{name:'space.new'}]:[])],layout:()=>({id:'root',type:'column',children:[{id:'ops-terminal-stack',type:'stack',active:stackChild}]}),run:(name,args)=>{calls.push([name,args]);if(name==='layout.select')stackChild=args.child;onRun?.(name,args);}};
+  if(folderPicker)herdr.pickFolder=folderPicker;
+  if(spaceList!==null)herdr.spaces=()=>spaceList;
+  if(machineList!==null)herdr.machines=()=>machineList;
   if(sharedAvailable){herdr.shared=key=>sharedState.get(key);herdr.setShared=(key,value)=>{sharedState.set(key,value);};}
   const src=fs.readFileSync(new URL(`../mods/${modName}/main.js`,import.meta.url),'utf8')
     .replace(/^import .*;\n/gm,'')
@@ -283,7 +287,9 @@ test('native layout nests a resizable agent rail beside the existing terminal st
  assert.ok(!id(tree,'ops-agent-strip'));
  assert.doesNotMatch(strings(tree),/Engineering Ops/);
  await click(tree,'ops-open-agent-t1');
- click(tree,'ops-workspace-view');
+ assert.ok(!id(tree,'ops-workspace-view'));
+ await click(v.render(cx),'ops-workspace-view');
+ assert.ok(!id(v.render(cx),'ops-workspace-view'));
  const agent=id(tree,'ops-agent-t1');agent.props.on_mouse_down[1]({},cx);
  assert.deepEqual(calls,[['layout.select',{stack:'ops-terminal-stack',child:'ops-agent'}],['agent.focus',{terminal:'t1'}],['layout.select',{stack:'ops-terminal-stack',child:'ops-workspace'}],['pane.rename',{pane:'p1'}]]);
 });
@@ -347,7 +353,8 @@ test('explicit ticket selection updates both views without terminal input or Lin
 test('blocked cards show needs you and link to terminal without treating all blockers as approvals',async()=>{
  const {instance:v,calls}=view({modName:'engineering-ops-agents',agentList:[{...list[0],status:'blocked'}]});
  const tree=v.render(cx);
- assert.match(strings(tree),/1 need you/);
+ assert.match(strings(tree),/Needs you/);
+ assert.doesNotMatch(strings(tree),/1 need you/);
  assert.match(strings(tree),/Needs you/);
  assert.match(strings(tree),/approval or input/i);
  assert.doesNotMatch(strings(tree),/Awaiting approval/);
@@ -473,8 +480,12 @@ test('clicking either source opens read-only sync health, with no extra header r
    assert.ok(id(panel,'ops-health'));
    assert.ok(id(panel,'sync-health-linear'));assert.ok(id(panel,'sync-health-github'));
    assert.match(strings(panel),/Last heartbeat/);
-   assert.match(strings(panel),/Last worker success/);
-   assert.match(strings(panel),/Snapshot time/);
+   assert.doesNotMatch(strings(panel),/Last worker success|Snapshot time|UTC/);
+   click(panel,'health-details-linear');const expanded=v.render(cx);
+   assert.match(strings(id(expanded,'health-detail-panel')),/Last worker success/);
+   assert.match(strings(id(expanded,'health-detail-panel')),/Snapshot time/);
+   assert.match(strings(id(expanded,'health-detail-panel')),/UTC/);
+   click(expanded,'health-details-linear');
    assert.match(strings(panel),/Cached records/);
    assert.match(strings(panel),/Local status and cache evidence only/);
    assert.equal(flatten(panel).filter(n=>typeof n!=='string'&&n.props?.id==='ops-health-linear').length,1);
@@ -503,6 +514,53 @@ test('sync health explains errors and stale data without reading secret files or
  assert.match(strings(tree),/Refresh not confirmed/);
  assert.doesNotMatch(strings(tree),/fabricated-private-string/);
  assert.equal(calls.length,0);
+});
+
+test('Health shows four sources in adaptive rows, retains provider evidence and never executes on navigation',()=>{
+  const {instance:v,calls}=view({machineList:[{name:null,layout:'ready'}],spaceList:[{id:'private-native-space',machine:null}]});
+  for(const width of [650,900,1600]){
+    v.width=width;
+    click(v.render(cx),'ops-health-nav');const tree=v.render(cx);
+    for(const key of ['core','linear','github','bridge'])assert.ok(id(tree,'sync-health-'+key));
+    assert.equal(id(tree,'health-row-0').kind,width>=720?'row':'column');
+    const columns=width>=1120?4:width>=720?2:1;
+    assert.equal(id(tree,'health-row-0').kids.length,columns);
+    assert.equal(flatten(tree).filter(n=>typeof n!=='string'&&/^health-row-\d+$/.test(n.props?.id||'')).length,4/columns);
+    assert.match(strings(id(tree,'sync-health-core')),/Layout ready/);
+    assert.match(strings(id(tree,'sync-health-bridge')),/Not verified by desktop/);
+    assert.match(strings(id(tree,'sync-health-linear')),/Current.*Worker.*Polling.*Cache.*Recent/);
+    assert.ok(!id(tree,'health-detail-panel'));
+    assert.match(strings(tree),/Refresh evidence/);
+    assert.doesNotMatch(strings(tree),/private-native-space/);
+    assert.equal(calls.length,0);
+  }
+});
+
+test('Health details open one evidence panel at a time and retain exact timestamps and safe actions',()=>{
+  for(const dark of [true,false]){
+    const {instance:v,calls}=view({appearance:{dark},machineList:[{name:null,layout:'ready'}],spaceList:[{id:'fabricated',machine:null}]});
+    v.width=1500;v.bridgeEvidence={setup:'configured'};
+    click(v.render(cx),'ops-health-nav');let tree=v.render(cx);
+    assert.doesNotMatch(strings(tree),/UTC/);
+    click(tree,'health-details-core');tree=v.render(cx);
+    assert.match(strings(id(tree,'health-detail-panel')),/Herdr Core evidence.*Observed.*UTC/);
+    click(tree,'health-details-github');tree=v.render(cx);
+    assert.match(strings(id(tree,'health-detail-panel')),/GitHub evidence.*Snapshot time.*UTC/);
+    assert.ok(id(tree,'health-configure-github'));
+    assert.ok(!id(tree,'health-configure-linear'));
+    click(tree,'health-details-bridge');tree=v.render(cx);
+    assert.match(strings(id(tree,'health-detail-panel')),/Not verified by desktop/);
+    assert.ok(id(tree,'health-open-services'));
+    click(tree,'health-details-bridge');assert.ok(!id(v.render(cx),'health-detail-panel'));
+    assert.deepEqual(calls,[]);
+  }
+});
+
+test('health refresh uses the local evidence path, not the provider sync request',async()=>{
+  const files=new Map();const {instance:v,calls}=view({localFiles:files});
+  click(v.render(cx),'ops-health-nav');click(v.render(cx),'ops-refresh');await drainJobs();
+  assert.ok(!files.has('/fabricated/data/engineering-ops/portable-sync-request.json'));
+  assert.deepEqual(calls,[]);
 });
 
 test('Integrations selects one team, saves multiple projects and rejects stale catalog changes',async()=>{
@@ -812,8 +870,8 @@ test('search has a visible native field, focus target, active accent and bounded
      const frame=id(tree,'ops-search-field');
      assert.ok(frame);
      assert.equal(frame.props.border,1);
-     assert.equal(frame.props.border_color,'muted');
-     assert.equal(frame.props.bg,'raised');
+     assert.equal(frame.props.border_color,dark?'muted':model.OPS_LIGHT_THEME.muted);
+     assert.equal(frame.props.bg,dark?'raised':model.OPS_LIGHT_THEME.raised);
      assert.equal(frame.props.h,30);
      assert.match(strings(frame),/Search/);
      assert.equal(id(frame,'ops-ticket-search').props.state.placeholder,'Ticket ID or agent');
@@ -822,9 +880,9 @@ test('search has a visible native field, focus target, active accent and bounded
      assertBoundedToolbar(tree,'ops-project-row');
      board.searchInput.set_value('DEV-1');
      tree=board.render(cx);
-     assert.equal(id(tree,'ops-search-field').props.border_color,'accent');
+     assert.equal(id(tree,'ops-search-field').props.border_color,dark?'accent':model.OPS_LIGHT_THEME.accent);
      click(tree,'ops-search-clear');
-     assert.equal(id(board.render(cx),'ops-search-field').props.border_color,'muted');
+     assert.equal(id(board.render(cx),'ops-search-field').props.border_color,dark?'muted':model.OPS_LIGHT_THEME.muted);
    }
  }
  click(board.render(cx),'ops-settings');
@@ -842,6 +900,14 @@ test('board lanes and agent indicators follow the same native appearance on re-r
  appearance.dark=false;
  assert.equal(id(board.render(cx),'lane-column-working').props.bg,'#EEF7FC');
  assert.equal(statusColor(),'#075985');
+ let tree=board.render(cx);
+ assert.equal(id(tree,'engineering-ops-root').props.bg,model.OPS_LIGHT_THEME.chrome);
+ assert.equal(id(rail.render(cx),'ops-agent-rail-root').props.bg,model.OPS_LIGHT_THEME.chrome);
+ click(tree,'ops-health-nav');tree=board.render(cx);
+ assert.equal(id(tree,'sync-health-github').props.bg,model.OPS_LIGHT_THEME.surface);
+ assert.equal(id(tree,'sync-health-github').props.border_color,model.OPS_LIGHT_THEME.border);
+ assert.equal(id(tree,'ops-health-nav').props.bg,model.OPS_LIGHT_THEME.raised);
+ click(tree,'ops-board');
  appearance.dark=true;
  assert.equal(id(board.render(cx),'lane-column-working').props.bg,'#172C3D');
  assert.equal(statusColor(),'#7DD3FC');
@@ -1220,4 +1286,276 @@ test('Help search matches headings, prose and commands without changing shared b
  assert.equal(sharedState.get(model.SEARCH_KEY),'DEV-1');
  assert.equal(calls.length,0);
  click(v.render(cx),'help-back');assert.equal(v.mode,'board');
+});
+
+test('retained shell spaces appear with zero live agents and exact native selection',async()=>{
+ const machines=[{name:null,layout:'ready'},{name:'test-core',layout:'ready'}];
+ const spaces=[{id:'test-core/s1',name:'Example Coordinator',machine:'test-core',active:true,status:null,tabs:[{id:'test-core/tab1',panes:1}],branch:'main'},
+ {id:'test-core/s2',name:'Example Review',machine:'test-core',status:null,tabs:[{id:'test-core/tab2',panes:1}]}];
+ const paneList=[{tab:'test-core/tab1',terminal:'test-core/t1',program:{shell:true},status:null},{tab:'test-core/tab2',terminal:'test-core/t2',program:{shell:true},status:null}];
+ const {instance:v,calls}=view({modName:'engineering-ops-agents',agentList:[],spaceList:spaces,machineList:machines,paneList});
+ let tree=v.render(cx);
+ assert.equal(tree.props.id,'ops-spaces-rail-root');
+ assert.match(strings(tree),/Spaces \(2\).*Agents \(0\)/);
+ assert.match(strings(id(tree,'ops-space-test-core/s1')),/Example Coordinator.*Selected.*Shell only.*1 tab.*main/);
+ assert.match(strings(tree),/This computer.*No spaces.*Ready/);
+ assert.deepEqual(calls,[]);
+ await click(tree,'ops-space-test-core/s2');
+ assert.deepEqual(calls,[['layout.select',{stack:'ops-terminal-stack',child:'ops-workspace'}],['space.select',{id:'test-core/s2'}]]);
+ tree=v.render(cx);
+ click(tree,'ops-rail-agents');
+ assert.match(strings(v.render(cx)),/No live agents/);
+ click(v.render(cx),'ops-rail-spaces');
+ assert.ok(id(v.render(cx),'ops-space-test-core/s1'));
+});
+test('live spaces are grouped by native IDs, not names, and board search never hides spaces',()=>{
+ const spaceList=[{id:'a/s',name:'Duplicate name',machine:'a',status:'working',tabs:[{id:'a/tab'}]},
+ {id:'b/s',name:'Duplicate name',machine:'b',status:null,tabs:[{id:'b/tab'}]}];
+ const machineList=[{name:'a',layout:'ready'},{name:'b',layout:'ready'}];
+ const sharedState=new Map([[model.SEARCH_KEY,'DOES-NOT-MATCH']]);
+ const {instance:v,calls}=view({modName:'engineering-ops-agents',agentList:[{...list[0],space:'a/s'}],spaceList,machineList,sharedState});
+ let tree=v.render(cx);
+ assert.match(strings(tree),/No matching agents/);
+ click(tree,'ops-rail-spaces');tree=v.render(cx);
+ assert.match(strings(id(tree,'ops-space-a/s')),/1 live agent/);
+ assert.match(strings(id(tree,'ops-space-b/s')),/No agent reporting/);
+ assert.deepEqual(calls,[]);
+});
+test('disconnected, unknown and vanished spaces cannot send commands; missing API is explicit',async()=>{
+ const spaceList=[{id:'remote/s1',name:'Retained Space',machine:'remote',status:null,tabs:[]}];
+ const machineList=[{name:'remote',layout:'unavailable'},{name:null,layout:'loading'}];
+ const {instance:v,calls}=view({modName:'engineering-ops-agents',agentList:[],spaceList,machineList});
+ let tree=v.render(cx);
+ assert.match(strings(tree),/Spaces \(1\+\).*Unavailable.*Connection not ready.*Loading/);
+ assert.equal(id(tree,'ops-space-remote/s1').props.on_click,undefined);
+ machineList[0].layout='ready';
+ tree=v.render(cx);
+ assert.ok(id(tree,'ops-space-remote/s1').props.on_click);
+ spaceList.splice(0);
+ await click(tree,'ops-space-remote/s1');
+ assert.match(strings(v.render(cx)),/Space is no longer available/);
+ assert.deepEqual(calls,[]);
+ const legacy=view({modName:'engineering-ops-agents',agentList:[]});
+ click(legacy.instance.render(cx),'ops-rail-spaces');
+ assert.match(strings(legacy.instance.render(cx)),/Space inventory unavailable/);
+ assert.deepEqual(legacy.calls,[]);
+});
+test('recovery help is searchable, static and never executes commands',()=>{
+ const {instance:v,calls}=view();
+ click(v.render(cx),'ops-help');click(v.render(cx),'help-topic-recovery');
+ const article=strings(id(v.render(cx),'help-article'));
+ assert.match(article,/Before a full computer restart.*After starting your computer.*Restore a conversation/);
+ assert.match(article,/CLAUDE_CONFIG_DIR=.*--permission-mode plan --resume SESSION_ID/);
+ assert.match(article,/CODEX_HOME=.*resume SESSION_ID/);
+ assert.match(article,/Desktop-only use needs no mobile repository, bridge, SSH or pairing/);
+ assert.match(article,/python3 scripts\/services\.py --home \/path\/to\/app-home stop/);
+ assert.match(article,/Windows-native or older consoles use Ctrl\+C/);
+ v.helpSearchInput.set_value('restore a conversation');
+ assert.match(strings(id(v.render(cx),'help-article')),/Restore a conversation/);
+ assert.deepEqual(calls,[]);
+});
+
+test('space removed between switching terminal stack and selecting space is not opened',async()=>{
+ const spaceList=[{id:'remote/s1',name:'Example',machine:'remote',status:null,tabs:[]}];
+ const machineList=[{name:'remote',layout:'ready'}];
+ const {instance:v,calls}=view({modName:'engineering-ops-agents',agentList:[],spaceList,machineList,onRun:name=>{if(name==='layout.select')spaceList.splice(0);}});
+ await click(v.render(cx),'ops-space-remote/s1');
+ assert.deepEqual(calls,[['layout.select',{stack:'ops-terminal-stack',child:'ops-workspace'}]]);
+ assert.match(strings(v.render(cx)),/Could not open space/);
+});
+
+test('Help copy writes only the exact static command on an explicit click, including search results',()=>{
+ const {instance:v,calls}=view();
+ const start=clipboard.length;
+ click(v.render(cx),'ops-help');click(v.render(cx),'help-topic-recovery');
+ const tree=v.render(cx);
+ assert.equal(clipboard.length,start);
+ const copy=flatten(tree).find(n=>n?.props?.id?.startsWith('help-section-recovery-')&&n.props.id.endsWith('-copy'));
+ assert.ok(copy);
+ click(tree,copy.props.id);
+ assert.equal(clipboard.length,start+1);
+ assert.ok(clipboard.at(-1).includes('resume SESSION_ID'));
+ assert.match(strings(id(v.render(cx),copy.props.id)),/Copied/);
+ v.helpSearchInput.set_value('start both configured providers');
+ const result=v.render(cx);
+ const commandCopy=flatten(result).filter(n=>n?.props?.id?.startsWith('help-match-recovery-')&&n.props.id.endsWith('-copy'));
+ assert.ok(commandCopy.length>=2);
+ click(result,commandCopy[1].props.id);
+ assert.equal(clipboard.at(-1),'python3 scripts/services.py --home /path/to/app-home start');
+ assert.deepEqual(calls,[]);
+});
+
+const localServiceFile='/fabricated/data/engineering-ops/services-profile.json';
+const sampleServiceProfile={version:1,mode:'linux',desktopRepo:'/home/example/reviewed',distro:'',user:'',bridgeRepo:'',approvals:false,terminalView:false,activityEvents:false};
+test('Services opens without execution, saves only local fields, then launches fixed argv in new local Space after second click',async()=>{
+ const files=new Map();
+ const {instance:v,calls}=view({localFiles:files});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ assert.ok(id(v.render(cx),'services-field-desktopRepo'));
+ assert.equal(calls.length,0);
+ v.serviceInputs.desktopRepo.set_value('/home/example/reviewed');
+ await click(v.render(cx),'services-save');await drainJobs();
+ assert.deepEqual(JSON.parse(files.get(localServiceFile)),sampleServiceProfile);
+ assert.equal(calls.length,0);
+ click(v.render(cx),'services-review-start');
+ assert.equal(calls.length,0);
+ assert.match(strings(v.render(cx)),/Review start command/);
+ await click(v.render(cx),'services-launch');await drainJobs();
+ assert.deepEqual(calls,[['layout.select',{stack:'ops-terminal-stack',child:'ops-workspace'}],['space.new',{
+  name:'Engineering Ops Services (start)',machine:'',argv:model.serviceConsoleArgs(sampleServiceProfile,'/fabricated','start'),focus:true,folder:'/home/example/reviewed'
+ }]]);
+ assert.match(strings(v.render(cx)),/terminal requested.*Your agents remain.*Click an agent/);
+});
+test('Services refuses modified profile, missing native launch capability and invalid local setup',async()=>{
+ let files=new Map([[localServiceFile,JSON.stringify(sampleServiceProfile)]]);
+ let {instance:v,calls}=view({localFiles:files});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ click(v.render(cx),'services-review-stop');
+ files.set(localServiceFile,JSON.stringify({...sampleServiceProfile,desktopRepo:'/home/example/changed'}));
+ await click(v.render(cx),'services-launch');await drainJobs();
+ assert.deepEqual(calls,[]);
+ assert.match(strings(v.render(cx)),/not confirmed/);
+ ({instance:v,calls}=view({localFiles:files,serviceCommands:false}));
+ await click(v.render(cx),'ops-services');await drainJobs();
+ click(v.render(cx),'services-review-status');
+ assert.equal(id(v.render(cx),'services-launch'),undefined);
+ assert.deepEqual(calls,[]);
+ files=new Map([[localServiceFile,'{"version":1,"token":"fictional"}']]);
+ ({instance:v,calls}=view({localFiles:files}));
+ await click(v.render(cx),'ops-services');await drainJobs();
+ assert.equal(id(v.render(cx),'services-save'),undefined);
+ assert.deepEqual(calls,[]);
+ assert.equal(files.get(localServiceFile),'{"version":1,"token":"fictional"}');
+});
+test('explicit bridge status review requests one scoped receipt and ignores a changed profile',async()=>{
+  const profile={...sampleServiceProfile,bridgeRepo:'/home/example/mobile'};
+  const raw=JSON.stringify(profile),files=new Map([[localServiceFile,raw]]);
+  const {instance:v,calls}=view({localFiles:files});
+  await click(v.render(cx),'ops-services');await drainJobs();
+  click(v.render(cx),'services-review-status');assert.deepEqual(calls,[]);
+  assert.ok(!v.serviceReview.argv.includes('--diagnostic-id'));
+  click(v.render(cx),'services-review-bridge');assert.deepEqual(calls,[]);
+  const requestId=v.serviceReview.diagnosticId;
+  assert.ok(/^[A-Za-z0-9-]{1,64}$/.test(requestId));
+  assert.deepEqual(v.serviceReview.argv.slice(-3),['--diagnostic-id',requestId,'status']);
+  await click(v.render(cx),'services-launch');await drainJobs();
+  assert.deepEqual(calls.map(x=>x[0]),['layout.select','space.new']);
+  assert.equal(calls[1][1].argv.at(-1),'status');
+  assert.ok(!calls[1][1].argv.includes('start'));
+  const dir='/fabricated/data/engineering-ops',receipt=dir+'/'+model.BRIDGE_HEALTH_FILE;
+  files.set(receipt,JSON.stringify({version:1,requestId:'unrelated',observedAt:new Date().toISOString(),listener:true,process:true}));
+  let evidence=await v.readBridgeEvidence(dir,v.bridgeDiagnosticRequest);assert.equal(evidence.observation,null);
+  files.set(receipt,JSON.stringify({version:1,requestId,observedAt:new Date().toISOString(),listener:true,process:false}));
+  evidence=await v.readBridgeEvidence(dir,v.bridgeDiagnosticRequest);assert.equal(evidence.observation.listener,true);
+  v.bridgeEvidence=evidence;v.mode='health';
+  assert.match(strings(id(v.render(cx),'sync-health-bridge')),/Listener observed/);
+  assert.doesNotMatch(strings(id(v.render(cx),'sync-health-bridge')),new RegExp(requestId));
+  files.set(localServiceFile,JSON.stringify({...profile,bridgeRepo:'/home/example/different'}));
+  evidence=await v.readBridgeEvidence(dir,v.bridgeDiagnosticRequest);assert.equal(evidence.requestValid,false);
+  assert.equal(evidence.observation,undefined);
+  assert.equal(calls.length,2);
+});
+test('reboot preparation and Help navigation never launch or terminate anything',async()=>{
+ const files=new Map([[localServiceFile,JSON.stringify(sampleServiceProfile)]]);
+ const {instance:v,calls}=view({localFiles:files});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ click(v.render(cx),'services-reboot');
+ assert.match(strings(v.render(cx)),/No OS reboot or agent exit/);
+ assert.deepEqual(calls,[]);
+ click(v.render(cx),'services-help');
+ assert.match(strings(v.render(cx)),/Open Services/);
+ assert.deepEqual(calls,[]);
+});
+
+test('compact Services fields use two columns on desktop and stack on narrow views',async()=>{
+ const {instance:v,calls}=view({localFiles:new Map(),nativeHome:'C:\\Users\\Example\\.config\\herdr-app'});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ for(const width of [600,760,1600]){
+  v.width=width;
+  const tree=v.render(cx);
+  for(const key of ['services-wsl-fields','services-repo-fields']){
+   const fields=id(tree,key);
+   assert.equal(fields.kind,width>=760?'row':'column');
+   assert.equal(fields.kids.length,2);
+  }
+  assert.equal(id(tree,'services-status-grid').kids.length,width>=1050?1:width>=620?2:4);
+  assert.ok(id(id(tree,'ops-title-row'),'ops-help'));
+  assert.ok(!id(id(tree,'ops-title-row'),'ops-size-board'));
+ }
+ click(v.render(cx),'services-save');assert.match(strings(v.render(cx)),/Enter your existing WSL distribution/);
+ v.serviceInputs.distro.set_value('Ubuntu-24.04');
+ click(v.render(cx),'services-save');assert.match(strings(v.render(cx)),/Enter your existing WSL non-root username/);
+ v.serviceInputs.user.set_value('operator');
+ click(v.render(cx),'services-save');assert.match(strings(v.render(cx)),/Enter the absolute path to your reviewed desktop checkout/);
+ assert.deepEqual(calls,[]);
+});
+
+test('Browse fills only a validated checkout field without saving or starting services',async()=>{
+ let pick='\\\\wsl.localhost\\Ubuntu-24.04\\home\\example\\desktop',count=0;
+ const files=new Map();
+ const {instance:v,calls}=view({localFiles:files,nativeHome:'C:\\Users\\Example\\.config\\herdr-app',folderPicker:()=>{count++;return pick;}});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ click(v.render(cx),'services-browse-desktopRepo');
+ assert.equal(count,0);
+ v.serviceInputs.distro.set_value('Ubuntu-24.04');
+ await click(v.render(cx),'services-browse-desktopRepo');await drainJobs();
+ assert.equal(v.serviceInputs.desktopRepo.value(),'/home/example/desktop');
+ pick='\\\\wsl.localhost\\Other\\home\\example\\mobile';
+ await click(v.render(cx),'services-browse-bridgeRepo');await drainJobs();
+ assert.equal(v.serviceInputs.bridgeRepo.value(),'');
+ assert.match(strings(v.render(cx)),/not a supported checkout path/);
+ assert.equal(files.has(localServiceFile),false);
+ assert.deepEqual(calls,[]);
+});
+
+test('Services keeps saved configuration visible and explains setup fields without launching anything',async()=>{
+ const files=new Map();
+ const {instance:v,calls}=view({localFiles:files,nativeHome:'C:\\Users\\Example\\.config\\herdr-app'});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ let tree=v.render(cx);
+ for(const [field,help] of [['distro','wsl -l -q'],['user','whoami'],['desktopRepo','scripts/services.py'],['bridgeRepo','bridge/run-supervised.sh']]){
+  assert.ok(strings(id(tree,'services-input-'+field)).includes(help));
+ }
+ v.serviceInputs.distro.set_value('Ubuntu-24.04');
+ v.serviceInputs.user.set_value('operator');
+ v.serviceInputs.desktopRepo.set_value('/home/example/desktop');
+ v.serviceInputs.bridgeRepo.set_value('/home/example/mobile');
+ click(v.render(cx),'services-flag-approvals');
+ click(v.render(cx),'services-flag-activityEvents');
+ await click(v.render(cx),'services-save');await drainJobs();
+ tree=v.render(cx);
+ assert.match(strings(tree),/Setup saved locally.*No service was started/);
+ let saved=id(tree,'services-saved-setup');
+ for(const value of ['Saved locally','Windows / WSL','Ubuntu-24.04','operator','/home/example/desktop','/home/example/mobile','Approvals, Activity events']){
+  assert.ok(strings(saved).includes(value),value);
+ }
+ assert.equal(id(tree,'services-field-desktopRepo'),undefined);
+ for(const width of [600,1000]){
+  v.width=width;
+  saved=id(v.render(cx),'services-saved-setup');
+  assert.equal(id(saved,'services-saved-repos').kind,width>=760?'row':'column');
+ }
+ const original=files.get(localServiceFile);
+ click(v.render(cx),'services-edit');
+ assert.equal(v.serviceInputs.desktopRepo.value(),'/home/example/desktop');
+ v.serviceInputs.desktopRepo.set_value('/home/example/not-saved');
+ await click(v.render(cx),'services-cancel-edit');await drainJobs();
+ assert.equal(files.get(localServiceFile),original);
+ assert.match(strings(id(v.render(cx),'services-saved-setup')),/\/home\/example\/desktop/);
+ assert.deepEqual(calls,[]);
+});
+
+test('Services saved desktop-only summary survives reload and shows mobile is optional',async()=>{
+ const files=new Map([[localServiceFile,JSON.stringify(sampleServiceProfile)]]);
+ const {instance:v,calls}=view({localFiles:files});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ const saved=id(v.render(cx),'services-saved-setup');
+ assert.ok(strings(saved).includes('Not configured (desktop only)'));
+ assert.ok(strings(saved).includes('/home/example/reviewed'));
+ assert.equal(id(saved,'services-saved-distro'),undefined);
+ assert.equal(id(saved,'services-saved-features'),undefined);
+ assert.deepEqual(calls,[]);
+ click(v.render(cx),'services-help');
+ assert.match(strings(v.render(cx)),/wsl -l -q/);
+ assert.deepEqual(calls,[]);
 });

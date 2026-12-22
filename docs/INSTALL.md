@@ -57,6 +57,15 @@ For a replacement README screenshot, use a separate working demo profile and fic
 
 ## Updating or removing
 
-There is no automatic upgrade. v0.3.6 uses the same layout and mod names as earlier public versions. The fresh-install command deliberately refuses different existing files. Review and back up the old layout and both mod directories, validate the new revision in a separate working test profile, then arrange a manual replacement only after both native checks pass. Keep the prior revision for rollback. Leave the shared app-home data directory and existing Herdr sessions alone. Make a backup of the installed Engineering Ops layout and mod directories before any reviewed upgrade. Stop if the installer detects a different file; do not overwrite an existing user's local changes or copy a different API version blindly.
+There is no automatic upgrade. The default installer refuses different existing files. To preserve an older installation, use the explicit `--side-by-side` option; it installs version-named mods and layout, leaving existing files, app-home data, settings and running sessions unchanged. Back up and test in a separate working profile first. For v0.3.8, the versioned layout is `engineering-ops-v0-3-8`; both mod names use the same suffix.
 
-To remove this mod, switch to another native layout, stop any visible polling processes with Ctrl+C and back up your local data. Remove only the separate `layouts/engineering-ops.json`, `mods/engineering-ops/` and `mods/engineering-ops-agents/` you installed, after checking that they belong to this mod. Retain or remove `data/engineering-ops/` according to your data retention policy. Do not remove Herdr's shipped mods, existing layout, agent data, settings or keys.
+```powershell
+py scripts/install.py --home "$herdrHome" --side-by-side --dry-run
+py scripts/install.py --home "$herdrHome" --side-by-side
+& $exe check (Join-Path $herdrHome 'mods\engineering-ops-v0-3-8')
+& $exe check (Join-Path $herdrHome 'mods\engineering-ops-agents-v0-3-8')
+```
+
+On Linux use `python3` and the installed `herdr-app` check command with the same names. Stop on any error; select the new layout manually only after both checks pass. Switch back to the prior layout for rollback. Neither installation mode changes the selected layout or restarts any process.
+
+To remove this mod, switch to another native layout and back up your local data. Remove only the specific layout and matching two mod directories you installed (including their version suffix if applicable), after checking they belong to this mod and are inactive. Stop any polling you no longer need separately, using the existing visible console's documented stop procedure. Retain or remove `data/engineering-ops/` according to your data retention policy. Do not remove Herdr's shipped mods, other layouts, agent data, settings or keys.

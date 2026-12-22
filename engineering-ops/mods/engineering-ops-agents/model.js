@@ -1,5 +1,15 @@
 // Pure functions shared by the Herdr panel and tests. No network or shell access.
-export const APP_VERSION = "0.3.6";
+export const APP_VERSION = "0.3.8";
+// The light palette is scoped to our two mods; never edit Herdr's native
+// theme, terminal ANSI colors, or user settings. Dark mode stays host-native.
+export const OPS_LIGHT_THEME=Object.freeze({
+  chrome:'#E9EFF5',surface:'#FFFFFF',raised:'#DDE9F8',foreground:'#172B40',
+  muted:'#46596D',dim:'#53667A',border:'#71859B',accent:'#174F93',
+  blocked:'#A12222',idle:'#53667A'
+});
+export function engineeringTheme(native,dark){
+  return dark===false?{...native,...OPS_LIGHT_THEME}:native;
+}
 export const LANES = [
   {key:'backlog', label:'Backlog'}, {key:'queue', label:'Queue'},
   {key:'working', label:'In Progress'}, {key:'review', label:'In Review'},
@@ -468,6 +478,88 @@ export function syncHealth(source,{snapshot=null,worker=null,cacheError=false,st
   return set('Current','done','Recent validated cache and a current idle heartbeat.');
 }
 
+// A common reduced, display-only health vocabulary. Provider records may be
+// cached while their worker is stopped, offline, or reporting an error.
+export function providerHealthState(h){
+  if(h.label==='Current')return 'current';
+  if(h.label==='Demo')return 'demo';
+  if(h.label==='Not configured')return 'not-configured';
+  if(['Recent','Stale'].includes(h.cache)&&h.records!==null)return 'cached';
+  return h.label==='Syncing'?'checking':'unavailable';
+}
+export const HEALTH_STATE_LABELS={current:'Current',cached:'Cached',unavailable:'Unavailable',demo:'Demo',
+  'not-configured':'Not configured',checking:'Checking',partial:'Partial',observed:'Observed',unknown:'Not verified'};
+
+// Native inventory is evidence of the layout only, not proof that an agent
+// process or a remote machine is healthy. Never include identities or names.
+export function nativeCoreHealth({machines=null,spaces=null,agents=null,now=Date.now()}={}){
+  const unknown={source:'Herdr Core',key:'core',state:'unavailable',label:'Inventory unavailable',tone:'review',
+    detail:'Native layout evidence is unavailable. Inspect the Spaces rail and machine connection; do not restart working agents.',
+    facts:[['Machines ready','Unknown'],['Spaces reported','Unknown'],['Agent reports','Unknown'],['Observed','Not reported']]};
+  if(!Array.isArray(machines)||!machines.length||!Array.isArray(spaces)||!Array.isArray(agents)||
+     machines.length>10000||spaces.length>10000||agents.length>10000)return unknown;
+  const groups=new Map();
+  for(const m of machines){
+    if(!m||!(m.name===null||typeof m.name==='string')||groups.has(m.name))return unknown;
+    groups.set(m.name,m.layout);
+  }
+  const ids=new Set();let unmatched=false;
+  for(const s of spaces){
+    if(!s||typeof s.id!=='string'||!s.id||ids.has(s.id)||!(s.machine===null||typeof s.machine==='string'))return unknown;
+    ids.add(s.id);if(!groups.has(s.machine))unmatched=true;
+  }
+  if(agents.some(a=>!a||typeof a.address!=='string'||!a.address))return unknown;
+  const ready=[...groups.values()].filter(v=>v==='ready').length,complete=ready===groups.size&&!unmatched;
+  return {...unknown,state:complete?'current':ready?'partial':'unavailable',label:complete?'Layout ready':ready?'Partial inventory':'Layout not ready',
+    tone:complete?'done':'review',detail:complete?'Native layouts are ready. Agent reports describe current observations, not task success or process liveness.':
+      'One or more native layouts are not ready or not matched. Reported counts are incomplete; inspect the Spaces rail.',
+    facts:[['Machines ready',`${ready} / ${groups.size}`],['Spaces reported',String(spaces.length)],
+      ['Agent reports',String(agents.length)],['Observed',healthTime(new Date(now).toISOString(),now)]]};
+}
+
+// The explicitly requested Services status console may leave one reduced
+// receipt. A receipt is local evidence, never a phone authentication check.
+export const BRIDGE_HEALTH_FILE='bridge-health.json';
+export const BRIDGE_HEALTH_TTL=120000;
+const validDiagnosticId=id=>typeof id==='string'&&/^[A-Za-z0-9-]{1,64}$/.test(id);
+export function readBridgeObservation(raw,id){
+  if(raw==null)return null;
+  if(typeof raw!=='string'||raw.length>1024||!validDiagnosticId(id))throw new Error('Invalid bridge observation');
+  const value=JSON.parse(raw),keys=['version','requestId','observedAt','listener','process'];
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||
+     !keys.every(k=>Object.hasOwn(value,k))||value.version!==1||!validDiagnosticId(value.requestId)||
+     typeof value.observedAt!=='string'||!Number.isFinite(Date.parse(value.observedAt))||
+     !['listener','process'].every(k=>value[k]===null||typeof value[k]==='boolean'))throw new Error('Invalid bridge observation');
+  return value.requestId===id?{observedAt:value.observedAt,listener:value.listener,process:value.process}:null;
+}
+export function bridgeHealth({setup='unknown',observation=null,readError=false,requestedAt=null,now=Date.now()}={}){
+  const state={source:'Android bridge',key:'bridge',state:'unknown',label:'Not checked',tone:'backlog',
+    detail:'Use Services, then Check bridge evidence, to request local evidence. Verify the authenticated connection on the phone.',
+    facts:[['Setup',setup==='configured'?'Selected in Services':setup==='optional'?'Not selected in Services':'Unknown'],
+      ['Loopback listener','Not checked'],['Same-user process','Not checked'],['Phone connection','Not verified by desktop'],['Observed','Not reported']]};
+  if(setup==='unknown')return {...state,state:'unavailable',label:'Setup unavailable',tone:'review',detail:'Read the local Services setup before checking. No phone or bridge state is implied.'};
+  if(setup==='optional')return {...state,label:'Optional / not checked',detail:'No mobile checkout is selected in Services. A separately managed bridge may still exist.'};
+  if(readError)return {...state,state:'unavailable',label:'Check unavailable',tone:'review',detail:'The observation could not be read or validated. Inspect the status console.'};
+  if(!observation){
+    if(requestedAt!==null&&now-requestedAt>=0&&now-requestedAt<=BRIDGE_HEALTH_TTL)return {...state,state:'checking',label:'Check pending',tone:'working',detail:'Waiting for the matching status receipt. Return from the status console and refresh evidence.'};
+    return state;
+  }
+  const age=now-Date.parse(observation.observedAt);
+  if(!Number.isFinite(age)||age<-10000||requestedAt===null||Date.parse(observation.observedAt)<requestedAt-1000)return {...state,state:'unavailable',label:'Invalid observation',tone:'review'};
+  if(age>BRIDGE_HEALTH_TTL)return {...state,state:'unavailable',label:'Observation expired',tone:'review',detail:'The manual observation is older than two minutes. Request a new check; no live state is implied.'};
+  const describe=v=>v===true?'Observed':v===false?'Not observed':'Unavailable';
+  const label=observation.listener===true?'Listener observed':observation.listener===false?'No listener observed':'Listener check unavailable';
+  return {...state,state:observation.listener===null?'unavailable':'observed',label,tone:observation.listener===true?'working':'review',
+    detail:'One local loopback observation only. It does not identify the listener, verify bridge trust, or establish phone connectivity.',
+    facts:[state.facts[0],['Loopback listener',describe(observation.listener)],['Same-user process',describe(observation.process)],
+      state.facts[3],['Observed',healthTime(observation.observedAt,now)]]};
+}
+// Reduced contract for a future authenticated companion consumer. No paths,
+// IDs, timestamps, messages, cache contents or native identities are exported.
+export function reducedIntegrationHealth(cards){
+  return cards.map(card=>({source:card.source,state:card.state??providerHealthState(card)}));
+}
+
 const PR_STATES=['OPEN','MERGED','CLOSED'];
 const CHECK_STATES=['SUCCESS','FAILURE','ERROR','PENDING','EXPECTED','NONE','UNKNOWN'];
 const REVIEW_STATES=['APPROVED','CHANGES_REQUESTED','REVIEW_REQUIRED','UNKNOWN'];
@@ -927,4 +1019,82 @@ export function engineeringReport({config,board,github,linearCurrent,githubCurre
   const summary=group('Selected projects',issues,prs,scopedAgents,chosen.includes(config?.github?.project));
   const observed=events.filter(e=>e.source==='Core'&&e.field==='Status'&&inPeriod(e.observedAt)&&(project==='All'||chosen.includes(e.project)));
   return {summary,groups,observed:observed.length,unassigned:validLinear&&validCore&&project==='All'?roster.length-scopedAgents.length:null};
+}
+
+// Local-only operator profile. No secret, executable, arbitrary command or
+// shell text fields. Only reviewed fixed CLI invocations can be constructed.
+const SERVICE_KEYS=['version','mode','desktopRepo','distro','user','bridgeRepo','approvals','terminalView','activityEvents'];
+export const SERVICES_PROFILE_FILE='services-profile.json';
+const safeServicePath=value=>typeof value==='string'&&value.length<=500&&/^\/[A-Za-z0-9._ /-]+$/.test(value)&&
+  value.split('/').slice(1).every(part=>part!==''&&part!=='.'&&part!=='..'&&part.trim()===part);
+export function serviceAppHome(mode,home){
+  if(typeof home!=='string')throw new Error('App home unavailable');
+  if(mode==='linux'&&safeServicePath(home))return home;
+  if(mode==='wsl'){
+    const match=/^([A-Za-z]):\/(.+)$/.exec(home.replace(/\\/g,'/'));
+    const translated=match&&'/mnt/'+match[1].toLowerCase()+'/'+match[2];
+    if(translated&&safeServicePath(translated))return translated;
+  }
+  throw new Error('Use Linux or Windows with a standard WSL drive mount');
+}
+export function serviceProfile(value){
+  if(value&&typeof value==='object'&&!Array.isArray(value)){
+    if(!safeServicePath(value.desktopRepo))throw new Error('Desktop checkout must be an absolute Linux path.');
+    if(value.bridgeRepo!==''&&!safeServicePath(value.bridgeRepo))throw new Error('Mobile checkout must be empty or an absolute Linux path.');
+  }
+  if(!value||typeof value!=='object'||Array.isArray(value)||
+     Object.keys(value).length!==SERVICE_KEYS.length||!SERVICE_KEYS.every(k=>Object.hasOwn(value,k))||
+     value.version!==1||!['wsl','linux'].includes(value.mode)||!safeServicePath(value.desktopRepo)||
+     typeof value.bridgeRepo!=='string'||(value.bridgeRepo!==''&&!safeServicePath(value.bridgeRepo))||
+     !['approvals','terminalView','activityEvents'].every(k=>typeof value[k]==='boolean')||
+     (!value.bridgeRepo&&(value.approvals||value.terminalView||value.activityEvents)))
+    throw new Error('Invalid Services setup');
+  if(value.mode==='wsl'){
+    if(typeof value.distro!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(value.distro)||
+       typeof value.user!=='string'||! /^[a-z_][a-z0-9_-]{0,63}$/.test(value.user)||value.user==='root')
+      throw new Error('Choose an existing WSL distribution and non-root user');
+  }else if(value.distro!==''||value.user!=='')throw new Error('Native Linux does not use WSL settings');
+  return Object.fromEntries(SERVICE_KEYS.map(k=>[k,value[k]]));
+}
+export function readServiceProfile(raw){
+  if(raw==null)return null;
+  if(typeof raw!=='string'||raw.length>4096)throw new Error('Invalid Services setup');
+  const parsed=JSON.parse(raw);
+  if(parsed&&Object.keys(parsed).length===2&&parsed.version===1&&parsed.enabled===false)return null;
+  return serviceProfile(parsed);
+}
+export function serviceConsoleArgs(profile,home,action,diagnosticId=null){
+  const p=serviceProfile(profile);
+  if(!['start','stop','status'].includes(action))throw new Error('Unknown service action');
+  const target=serviceAppHome(p.mode,home);
+  const argv=['/usr/bin/python3',p.desktopRepo+'/scripts/services.py','--home',target,'--hold-console'];
+  if(action!=='stop'&&p.bridgeRepo){
+    argv.push('--bridge-repo',p.bridgeRepo);
+    if(action==='start'){
+      if(p.mode==='wsl')argv.push('--bridge-windows-core');
+      if(p.approvals)argv.push('--bridge-approvals');
+      if(p.terminalView)argv.push('--bridge-terminal-view');
+      if(p.activityEvents)argv.push('--bridge-activity-events');
+    }
+  }
+  if(diagnosticId!==null){
+    if(action!=='status'||!p.bridgeRepo||!validDiagnosticId(diagnosticId))throw new Error('Invalid diagnostic request');
+    argv.push('--diagnostic-id',diagnosticId);
+  }
+  argv.push(action);
+  return p.mode==='wsl'?['wsl.exe','-d',p.distro,'-u',p.user,'--cd',p.desktopRepo,'--',...argv]:argv;
+}
+
+/** Convert a native folder picker result to the selected Linux runtime's path.
+ * Never infer another distribution, user or nonstandard mount. */
+export function serviceCheckoutFromPicker(mode,distro,picked){
+  if(typeof picked!=='string'||picked.length>700)throw new Error('Unsupported folder');
+  if(mode==='linux'&&safeServicePath(picked))return picked;
+  if(mode==='wsl'){
+    const normalized=picked.replace(/\\/g,'/');
+    const wsl=/^\/\/(?:wsl\.localhost|wsl\$)\/([^/]+)(\/.*)$/i.exec(normalized);
+    if(wsl&&wsl[1].toLowerCase()===String(distro).toLowerCase()&&safeServicePath(wsl[2]))return wsl[2];
+    if(/^[A-Za-z]:\//.test(normalized))return serviceAppHome(mode,normalized);
+  }
+  throw new Error('Unsupported folder');
 }

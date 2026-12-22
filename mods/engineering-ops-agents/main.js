@@ -1,4 +1,5 @@
 import { View, div } from 'gpui-kit';
+import { engineeringTheme } from './model.js';
 import { h_flex, v_flex } from 'gpui-base';
 import * as base from 'gpui-base';
 import * as kit from 'gpui-kit';
@@ -8,11 +9,11 @@ import { trackedAgentRoster, describeTrackedContext, sharedSearch, matchesAgentS
 
 // Solid semantic accents with separate dark/light foregrounds and surfaces.
 const PALETTE={
-  backlog:['#AABBD0','#303C50','#202733','#405675','#DCE6F1','#F1F5FA'],
+  backlog:['#AABBD0','#303C50','#202733','#374C65','#DCE6F1','#F1F5FA'],
   queue:['#C4B5FD','#382C58','#282238','#6543B2','#E9DFFF','#F5F1FC'],
   working:['#7DD3FC','#153E59','#172C3D','#075985','#D6EDFC','#EEF7FC'],
   review:['#FCD34D','#48341C','#30281E','#854D0E','#FCEBC4','#FDF7E9'],
-  done:['#6EE7B7','#164B3A','#17332C','#047857','#D4F3E2','#ECF8F1'],
+  done:['#6EE7B7','#164B3A','#17332C','#086448','#D4F3E2','#ECF8F1'],
   blocked:['#FCA5A5','#54292D','#312125','#991B1B','#FCE1E1','#FDF2F2'],
   high:['#FDBA74','#4C3120','#30251D','#9A3412','#FFEDD5','#FFF7ED']
 };
@@ -31,6 +32,7 @@ const agentTone=(status,dark)=>tone((status==='blocked'||status==='error')?'bloc
 export default class AgentRail extends View {
   init(_p,cx){
     this.stackId='ops-terminal-stack';
+    this.railMode=null;this.openingSpace=false;
     this.snapshot=null;this.worker=null;this.error='';this.loading=false;this.visibleSync='';this.layoutError='';this.picker=null;this.pickerGroup='active';this.trackingError='';this.saving=false;
     if(checking()) return;
     this.refresh(cx);
@@ -132,15 +134,134 @@ export default class AgentRail extends View {
     const md=(base.TextView||kit.TextView)?.markdown?.(`agent-linear-link-${a.address}`,`[${identifier}](${url})`);
     return md?.raw_html?md.raw_html(false):badge(context.label,tone(context.tone,dark));
   }
-  agentRail(roster,t,dark,linearCurrent,tracked){
-    const active=roster.filter(a=>a.status==='working').length, blocked=roster.filter(a=>a.needsYou||a.decision).length, approvals=roster.filter(a=>a.needsYou?.approval).length, decisions=roster.filter(a=>a.decision).length;
+  spaceInventory(list,paneList){
+    // Native layout documents are the source of truth, independent of agent reports.
+    // Older or unavailable runtimes must not look like an empty machine.
+    if(typeof herdrApi.spaces!=='function'||typeof herdrApi.machines!=='function')return null;
+    try{
+      const sp=herdrApi.spaces(),machines=herdrApi.machines();
+      if(!Array.isArray(sp)||!Array.isArray(machines))return null;
+      const groups=new Map();
+      for(const m of machines){
+        if(!m||!(m.name===null||typeof m.name==='string')||groups.has(m.name))return null;
+        groups.set(m.name,{name:m.name,state:['ready','loading','unavailable'].includes(m.layout)?m.layout:'unknown',rows:[]});
+      }
+      const bySpace=new Map(),byTab=new Map(),seen=new Set();
+      for(const a of list){
+        if(typeof a.space!=='string')continue;
+        if(!bySpace.has(a.space))bySpace.set(a.space,[]);
+        bySpace.get(a.space).push(a);
+      }
+      for(const p of paneList){
+        if(typeof p.tab!=='string')continue;
+        if(!byTab.has(p.tab))byTab.set(p.tab,[]);
+        byTab.get(p.tab).push(p);
+      }
+      for(const s of sp){
+        if(!s||typeof s.id!=='string'||!s.id||seen.has(s.id)||!(s.machine===null||typeof s.machine==='string'))return null;
+        seen.add(s.id);
+        const machine=s.machine;
+        if(!groups.has(machine))groups.set(machine,{name:machine,state:'unknown',rows:[]});
+        const group=groups.get(machine),reported=bySpace.get(s.id)||[];
+        const tabs=Array.isArray(s.tabs)?s.tabs:null;
+        const terminals=(tabs||[]).flatMap(tab=>byTab.get(tab?.id)||[]).filter(p=>p.terminal);
+        const complete=tabs!==null&&tabs.every(tab=>Number.isInteger(tab?.panes)&&tab.panes===(byTab.get(tab.id)||[]).length);
+        const shellOnly=group.state==='ready'&&!reported.length&&s.status===null&&complete&&terminals.length>0&&terminals.every(p=>p.program?.shell===true&&!p.status);
+        group.rows.push({id:s.id,name:s.name||'Unnamed space',branch:s.branch||'',active:s.active===true,
+          tabs:tabs?.length??null,reported:reported.length,working:reported.filter(a=>a.status==='working').length,
+          blocked:reported.filter(a=>a.status==='blocked').length,shellOnly});
+      }
+      const partial=!groups.size||Array.from(groups.values()).some(g=>g.state!=='ready');
+      return {groups:Array.from(groups.values()),count:sp.length,partial};
+    }catch(_){return null;}
+  }
+  async selectSpace(id,cx){
+    if(checking()||this.openingSpace)return;
+    this.layoutError='';
+    // A click may refer to a space removed or disconnected since render.
+    const ready=()=>this.spaceInventory(agents(),panes())?.groups.some(g=>g.state==='ready'&&g.rows.some(s=>s.id===id));
+    if(!ready()){this.layoutError='Space is no longer available. Check its machine connection.';cx.notify();return;}
+    this.openingSpace=true;
+    try{
+      const supported=commands().map(c=>c.name);
+      if(!supported.includes('space.select')||!supported.includes('layout.select'))throw new Error('Unavailable');
+      await run('layout.select',{stack:this.stackId,child:'ops-workspace'});
+      if(!ready())throw new Error('Space changed');
+      await run('space.select',{id});
+    }catch(_){this.layoutError='Could not open space. Use the native Herdr workspace controls.';}
+    finally{this.openingSpace=false;cx.notify();}
+  }
+  terminalStackChild(){
+    try {
+      const find=(node,depth=0)=>{
+        if(!node||depth>20)return null;
+        if(node.id===this.stackId&&node.type==='stack')return node.active;
+        for(const child of Array.isArray(node.children)?node.children:[]){
+          const found=find(child,depth+1);if(found)return found;
+        }
+        return null;
+      };
+      return find(herdrApi.layout?.());
+    } catch (_) {return null;}
+  }
+  async backToSpace(cx){
+    if(checking())return;
+    try{
+      if(!commands().some(c=>c.name==='layout.select'))throw new Error('Unavailable');
+      await run('layout.select',{stack:this.stackId,child:'ops-workspace'});
+      this.layoutError='';
+    }catch(_){this.layoutError='Could not return to space; use native layout controls.';}
+    cx.notify();
+  }
+  railHeader(t,inventory,agentLabel,mode){
+    const child=this.terminalStackChild();
+    // Unknown on older runtimes: retain the escape hatch instead of trapping a focused agent.
+    return v_flex().gap(4).flex_none()
+      .child(h_flex().items_center().gap(5).flex_wrap()
+        .child(button('ops-rail-spaces',inventory?'Spaces ('+inventory.count+(inventory.partial?'+':'')+')':'Spaces',mode==='spaces',t,(_,cx)=>{this.railMode='spaces';this.layoutError='';cx.notify();}))
+        .child(button('ops-rail-agents',agentLabel,mode==='agents',t,(_,cx)=>{this.railMode='agents';this.layoutError='';cx.notify();})))
+      .children(child!=='ops-workspace'?[h_flex().child(button('ops-workspace-view','Back to space',false,t,(_,cx)=>this.backToSpace(cx)).h(24))]:[]);
+  }
+  spacesRail(inventory,roster,t,dark){
+    const root=v_flex().id('ops-spaces-rail-root').size_full().bg(t.chrome).p(6).gap(4)
+      .child(this.railHeader(t,inventory,'Agents ('+roster.length+')','spaces'))
+      .children(this.layoutError?[text(this.layoutError,t.blocked,11).whitespace_normal().flex_none()]:[]);
+    const scroll=v_flex().id('ops-spaces-scroll').flex_1().min_h(0).overflow_y_scrollbar().gap(4);
+    if(!inventory)scroll.child(text('Space inventory unavailable in this Herdr runtime. Use the native layout to open spaces.',t.muted,11).whitespace_normal());
+    else if(!inventory.groups.length)scroll.child(text('Waiting for machine layout information.',t.muted,11).whitespace_normal());
+    else for(const [index,g] of inventory.groups.entries()){
+      const ready=g.state==='ready';
+      const label=g.state==='ready'?'Ready':g.state==='loading'?'Loading':g.state==='unavailable'?'Unavailable':'Unknown';
+      const group=v_flex().id('ops-space-machine-'+index).gap(3).flex_none()
+        .child(h_flex().items_center().gap(5).flex_wrap()
+          .child(text((g.name===null?'This computer':g.name)+(ready&&!g.rows.length?' · No spaces':''),t.foreground,11).font_semibold().flex_1().min_w(0).truncate())
+          .child(badge(label,tone(ready?'done':'review',dark))));
+      if(!g.rows.length&&!ready)group.child(text('Space list not confirmed',t.muted,10).whitespace_normal());
+      for(const r of g.rows){
+        const status=!ready?'Connection not ready':r.reported?r.reported+' live agent'+(r.reported===1?'':'s'):r.shellOnly?'Shell only · check recovery':'No agent reporting';
+        const c=tone(!ready?'review':r.blocked?'blocked':r.working?'working':r.reported?'done':r.shellOnly?'review':'backlog',dark);
+        const row=v_flex().id('ops-space-'+r.id).w_full().min_w(0).gap(2).p(5).rounded(5).border(1)
+          .border_color(r.active?t.accent:t.border).bg(r.active?t.raised:t.surface).flex_none()
+          .child(h_flex().gap(5).items_center().child(dot(c.ink))
+            .child(text(r.name,t.foreground,12).font_semibold().truncate().min_w(0).flex_1())
+            .children(r.active?[text('Selected',t.accent,10).flex_none()]:[]))
+          .child(h_flex().gap(4).items_center().min_w(0)
+            .child(text(status,c.ink,10).min_w(0).flex_1().truncate()).children(r.tabs===null?[]:[text('· '+r.tabs+' tab'+(r.tabs===1?'':'s'),t.dim,10).flex_none()]))
+          .children(r.branch&&r.active?[text(r.branch,t.dim,10).truncate()]:[]);
+        if(ready)row.cursor_pointer().hover(s=>s.bg(t.raised)).on_click((_,cx)=>this.selectSpace(r.id,cx));
+        group.child(row);
+      }
+      scroll.child(group);
+    }
+    return root.child(scroll);
+  }
+  agentRail(roster,t,dark,linearCurrent,tracked,inventory){
+    const approvals=roster.filter(a=>a.needsYou?.approval).length, decisions=roster.filter(a=>a.decision).length;
     const query=sharedSearch(herdrApi),filtered=roster.filter(a=>matchesAgentSearch(a,query)).sort((a,b)=>agentAttentionOrder(a)-agentAttentionOrder(b));
     return v_flex().id('ops-agent-rail-root').size_full().bg(t.chrome).p(8).gap(6)
-      .child(h_flex().h(28).flex_none().items_center().gap(5)
-        .child(div().text_size(13).font_semibold().text_color(t.foreground).child(query?`Agents (${filtered.length}/${roster.length})`:`Agents (${roster.length})`))
-        .child(div().flex_1()).child(button('ops-workspace-view','Workspace',false,t,()=>run('layout.select',{stack:this.stackId,child:'ops-workspace'}))))
-      .child(h_flex().gap(5).flex_wrap().flex_none().items_center()
-        .child(badge(`${active} working`,tone(active?'working':'backlog',dark))).child(badge(`${blocked} need you`,tone(blocked?'blocked':'backlog',dark))).children(approvals?[badge(`${approvals} approval${approvals===1?'':'s'}`,tone('blocked',dark))]:[]).children(decisions?[badge(`${decisions} decision${decisions===1?'':'s'}`,tone('review',dark))]:[]))
+      .child(this.railHeader(t,inventory,query?`Agents (${filtered.length}/${roster.length})`:`Agents (${roster.length})`,'agents'))
+      .children(approvals||decisions?[h_flex().gap(5).flex_wrap().flex_none().items_center()
+        .children(approvals?[badge(`${approvals} approval${approvals===1?'':'s'}`,tone('blocked',dark))]:[]).children(decisions?[badge(`${decisions} decision${decisions===1?'':'s'}`,tone('review',dark))]:[])]:[])
       .children(query?[text('Filtered by board search',t.muted,10).flex_none()]:[])
       .children(this.layoutError||!tracked.available?[text(this.layoutError||tracked.error,t.blocked,10).whitespace_normal().flex_none()]:[])
       .child(v_flex().id('ops-agent-rail-scroll').flex_1().min_h(0).overflow_y_scrollbar().gap(6)
@@ -165,8 +286,11 @@ export default class AgentRail extends View {
       .child(text('Right-click an agent to name its pane',t.dim,10).whitespace_normal().flex_none());
   }
   render(){
-    const t=theme(),dark=settings().dark,list=agents(),paneList=panes();
+    const dark=settings().dark,t=engineeringTheme(theme(),dark),list=agents(),paneList=panes();
     const tracked=trackingState(herdrApi),roster=trackedAgentRoster(list,this.snapshot,paneList,tracked.state,liveTerminalRecords(herdrApi));
-    return this.picker?this.ticketPicker(roster,t,dark,this.current(),tracked):this.agentRail(roster,t,dark,this.current(),tracked);
+    const inventory=this.spaceInventory(list,paneList);
+    const mode=this.railMode||(inventory&&!roster.length?'spaces':'agents');
+    if(!checking()&&(inventory||roster.length))this.railMode=mode;
+    return this.picker?this.ticketPicker(roster,t,dark,this.current(),tracked):mode==='spaces'?this.spacesRail(inventory,roster,t,dark):this.agentRail(roster,t,dark,this.current(),tracked,inventory);
   }
 }

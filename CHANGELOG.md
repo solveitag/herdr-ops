@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.3.8 (beta)
+
+Consolidates the workspace recovery and integration health improvements since v0.3.6.
+
+- Spaces and Agents navigation distinguishes retained shell-only Spaces from current agent reports. Startup and shutdown Help provides manual recovery guidance; no automatic agent resume or launch is included.
+- Optional visible Linux/WSL Services console for configured foreground workers and an existing reviewed Android bridge. Review exact arguments before launch. Start/stop require explicit operator actions; existing standalone worker and bridge commands remain supported.
+- Integration Health presents separate Core inventory, Linear and GitHub worker/cache evidence, and optional manually requested bridge status. Local bridge evidence expires after two minutes and cannot prove an authenticated phone connection.
+- Compact responsive health cards, one expanded evidence panel, higher-contrast light-mode surfaces and aligned controls; native terminal colors and dark theme settings remain unchanged.
+- A side-by-side installer option creates version-named layouts and mods without overwriting prior versions or switching the active layout.
+
+The Windows/WSL development pilot was owner-confirmed for native recovery, wide light-mode screens and bridge observation/expiry while Android stayed connected. Final public-export native and CI checks are separate. The Android companion remains separately installed; its v0.1.13 beta does not need an update for this desktop candidate.
+
 ## 0.3.6 (beta)
 
 This public desktop update consolidates the previously unpublished desktop improvements since v0.3.1.

@@ -1,18 +1,20 @@
 import { View, div } from 'gpui-kit';
+import { engineeringTheme } from './model.js';
+import { providerHealthState, HEALTH_STATE_LABELS, nativeCoreHealth, bridgeHealth, readBridgeObservation, BRIDGE_HEALTH_FILE } from './model.js';
 import * as kit from 'gpui-kit';
 import * as base from 'gpui-base';
 import { h_flex, v_flex } from 'gpui-base';
 import * as herdrApi from 'herdr';
 import { agents, panes, appHome, readTextFile, writeTextFile, checking, run, theme, settings, commands } from 'herdr';
-import { laneFor, SEARCH_KEY, normalizeSearch, sharedSearch, searchedIssues, hiddenActiveTickets, isActiveAgent, linearIssueUrl, matchTrackedAgents, trackedAgentRoster, trackingState, liveTerminalRecords, visibleBoardLanes, filterIssues, freshness, attentionGroups, attentionAgentContext, resolveAttentionAgent, workerOnline, syncHealth, githubFreshness, visiblePRs, indexPRsForTickets, checkBadge, prCardBadge, PR_FILTERS, filterPRs, prCounts, prFilterNeedsLive, SPLIT_PRESETS, parseIntegrationConfig, parseLinearCatalog, catalogCurrent, selectedConfig, parsePortableBoard, parseGithubCatalog, withGithubMapping, parsePortableGithub, parseScopedWorker, sameScope, ActivityTimeline, activitySamples, filteredActivity, activityContext, activityContextLookup, boundedPage, activityHeadline, activityTime, activityAttentionCurrent, APP_VERSION, HISTORY_DAYS, HISTORY_LIMIT, HISTORY_FILE, HISTORY_OFF, historyPayload, readHistory, engineeringReport } from './model.js';
+import { laneFor, SEARCH_KEY, normalizeSearch, sharedSearch, searchedIssues, hiddenActiveTickets, isActiveAgent, linearIssueUrl, matchTrackedAgents, trackedAgentRoster, trackingState, liveTerminalRecords, visibleBoardLanes, filterIssues, freshness, attentionGroups, attentionAgentContext, resolveAttentionAgent, workerOnline, syncHealth, githubFreshness, visiblePRs, indexPRsForTickets, checkBadge, prCardBadge, PR_FILTERS, filterPRs, prCounts, prFilterNeedsLive, SPLIT_PRESETS, parseIntegrationConfig, parseLinearCatalog, catalogCurrent, selectedConfig, parsePortableBoard, parseGithubCatalog, withGithubMapping, parsePortableGithub, parseScopedWorker, sameScope, ActivityTimeline, activitySamples, filteredActivity, activityContext, activityContextLookup, boundedPage, activityHeadline, activityTime, activityAttentionCurrent, APP_VERSION, HISTORY_DAYS, HISTORY_LIMIT, HISTORY_FILE, HISTORY_OFF, historyPayload, readHistory, engineeringReport, SERVICES_PROFILE_FILE, serviceAppHome, serviceProfile, readServiceProfile, serviceConsoleArgs, serviceCheckoutFromPicker } from './model.js';
 
 // Solid semantic accents with separate dark/light foregrounds and surfaces.
 const PALETTE={
-  backlog:['#AABBD0','#303C50','#202733','#405675','#DCE6F1','#F1F5FA'],
+  backlog:['#AABBD0','#303C50','#202733','#374C65','#DCE6F1','#F1F5FA'],
   queue:['#C4B5FD','#382C58','#282238','#6543B2','#E9DFFF','#F5F1FC'],
   working:['#7DD3FC','#153E59','#172C3D','#075985','#D6EDFC','#EEF7FC'],
   review:['#FCD34D','#48341C','#30281E','#854D0E','#FCEBC4','#FDF7E9'],
-  done:['#6EE7B7','#164B3A','#17332C','#047857','#D4F3E2','#ECF8F1'],
+  done:['#6EE7B7','#164B3A','#17332C','#086448','#D4F3E2','#ECF8F1'],
   blocked:['#FCA5A5','#54292D','#312125','#991B1B','#FCE1E1','#FDF2F2'],
   high:['#FDBA74','#4C3120','#30251D','#9A3412','#FFEDD5','#FFF7ED']
 };
@@ -44,9 +46,11 @@ export default class EngineeringOps extends View {
     this.worker=null; this.githubWorker=null; this.workerStatusError=false; this.githubStatusError=false; this.githubSnapshot=null; this.githubError=''; this.prTicket=null; this.prNumber=null; this.prFilter='all'; this.layoutError=''; this.pending=null; this.requestError='';  this.visibleSync='';
     this.config=null;this.activeRaw=null;this.catalog=null;this.catalogRaw=null;this.configRaw=null;
     this.timeline=new ActivityTimeline();this.activitySource='All';this.activityExpanded=null;this.activityPage=0;this.activityPageKey='';this.lanePages=new Map();this.boardPageKey='';
-    this.helpReturn='board';this.helpTopic='overview';this.helpQuery='';this.helpSearchInput=null;this.reportPeriod='today';this.reportPage=0;this.reportPageKey='';this.historyDays=0;this.historyScope=null;this.historyRaw=null;this.historyReady=false;this.historyBusy=false;this.historyError='';this.historySavedCount=0;
+    this.helpCopy=null;this.helpReturn='board';this.helpTopic='overview';this.helpQuery='';this.helpSearchInput=null;this.reportPeriod='today';this.reportPage=0;this.reportPageKey='';this.historyDays=0;this.historyScope=null;this.historyRaw=null;this.historyReady=false;this.historyBusy=false;this.historyError='';this.historySavedCount=0;
     this.searchInput=null;this.searchError='';this.attentionSelection=null;this.attentionNotice='';
     this.integrationError='';this.integrationNote='';this.setupLoading=false;this.setupSaving=false;this.draftTeam=null;this.draftProjects=[];this.setupPrevious=null;this.githubCatalog=null;this.githubCatalogRaw=null;this.draftGithub=undefined;
+    this.serviceBusy=false;this.serviceLoaded=false;this.serviceRaw=null;this.serviceProfile=null;this.serviceError='';this.serviceNote='';this.serviceReview=null;this.serviceEditing=true;this.serviceReboot=false;this.serviceInputs={};
+    this.bridgeEvidence={setup:'unknown'};this.bridgeDiagnosticRequest=null;this.healthSelection=null;
     if (checking()) return;
     this.initSearch();
     cx.timer.every(10000,cx=>this.refresh(cx));
@@ -108,6 +112,8 @@ export default class EngineeringOps extends View {
     try{
       cx.spawn(async cx=>{
         const dir=`${appHome()}/data/engineering-ops`;
+        const bridgeRequest=this.bridgeDiagnosticRequest;
+        const bridgeEvidence=await this.readBridgeEvidence(dir,bridgeRequest);
         let config=null,raw=null,board=null,github=null,linear=null,ghWorker=null;
         let linearError='',githubError='',linearStatusError=false,githubStatusError=false;
         try {
@@ -133,6 +139,10 @@ export default class EngineeringOps extends View {
         // Saving preferences may supersede this read. Never publish old-scope
         // data or clear the loading flag of a newer refresh.
         if(epoch!==this.refreshEpoch)return;
+        if(bridgeRequest===this.bridgeDiagnosticRequest){
+          this.bridgeEvidence=bridgeEvidence;
+          if(!bridgeEvidence.requestValid)this.bridgeDiagnosticRequest=null;
+        }
         if(!sameScope(this.config,config)){
           this.pending=null;this.requestError='';this.project='All';this.prTicket=null;this.prNumber=null;this.prFilter='all';this.activityExpanded=null;
         }
@@ -380,30 +390,75 @@ export default class EngineeringOps extends View {
     return [describe('Linear',this.config,this.snapshot,this.worker,this.error,this.workerStatusError),
       describe('GitHub',this.config?.github,this.githubSnapshot,this.githubWorker,this.githubError,this.githubStatusError)];
   }
-  healthPanel(t,dark,health){
-    const line=(label,value)=>v_flex().min_w(0).gap(2)
-      .child(text(label,t.muted,10)).child(text(value,t.foreground,11).whitespace_normal());
-    const wide=this.width>=900;
+  // Read only the fixed local setup and, for an explicit matching request,
+  // the reduced receipt. A different profile or a reloaded view invalidates it.
+  async readBridgeEvidence(dir,request){
+    try{
+      const raw=await readTextFile(`${dir}/${SERVICES_PROFILE_FILE}`),profile=readServiceProfile(raw);
+      if(!profile?.bridgeRepo)return {setup:'optional',requestValid:false};
+      if(!request||request.raw!==raw)return {setup:'configured',requestValid:false};
+      try{
+        const receipt=await readTextFile(`${dir}/${BRIDGE_HEALTH_FILE}`);
+        const observation=readBridgeObservation(receipt,request.id);
+        if(await readTextFile(`${dir}/${SERVICES_PROFILE_FILE}`)!==raw)return {setup:'unknown',requestValid:false};
+        return {setup:'configured',requestValid:true,requestedAt:request.started,observation};
+      }catch(_){return {setup:'configured',requestValid:true,requestedAt:request.started,readError:true};}
+    }catch(_){return {setup:'unknown',requestValid:false};}
+  }
+  nativeCoreEvidence(list){
+    try{return nativeCoreHealth({machines:herdrApi.machines?.(),spaces:herdrApi.spaces?.(),agents:list});}
+    catch(_){return nativeCoreHealth();}
+  }
+  healthPanel(t,dark,health,list){
+    const columns=this.width>=1120?4:this.width>=720?2:1;
+    const cards=[this.nativeCoreEvidence(list),...health,bridgeHealth(this.bridgeEvidence)];
+    const key=h=>h.key||h.source.toLowerCase();
+    const age=value=>String(value).split(' · ')[0];
+    const fullFacts=h=>h.facts||[['Data state',HEALTH_STATE_LABELS[providerHealthState(h)]],['Worker',h.worker],['Cache',h.cache],['Last heartbeat',h.heartbeat],['Last worker success',h.lastSuccess],['Snapshot time',h.cacheTime],['Cached records',h.records===null?'Unknown':String(h.records)]];
+    const compactFacts=h=>{
+      if(h.key==='core')return h.facts.slice(0,3);
+      if(h.key==='bridge')return h.facts.slice(0,4);
+      const state=HEALTH_STATE_LABELS[providerHealthState(h)];
+      return [['Worker',h.worker],['Cache',h.cache],...(state!==h.label?[['Data state',state]]:[]),['Cached records',h.records===null?'Unknown':String(h.records)],['Last heartbeat',age(h.heartbeat)]];
+    };
+    const summaryLine=([label,value])=>h_flex().items_start().gap(5).flex_wrap().min_w(0)
+      .child(text(label,t.muted,10).flex_none()).child(text(value,t.foreground,11).min_w(0).whitespace_normal());
     const card=h=>{
       const color=tone(h.tone,dark);
-      const facts=[['Worker',h.worker],['Cache',h.cache],['Last heartbeat',h.heartbeat],['Last worker success',h.lastSuccess],['Snapshot time',h.cacheTime],
-        ['Cached records',h.records===null?'Unknown':String(h.records)]];
-      const pairs=[];
-      for(let i=0;i<facts.length;i+=2){
-        pairs.push(h_flex().gap(10).children(facts.slice(i,i+2).map(([label,value])=>div().flex_1().min_w(0).child(line(label,value)))));
-      }
-      const box=v_flex().id(`sync-health-${h.source.toLowerCase()}`);
-      return (wide?box.flex_1():box.w_full().flex_none()).min_w(0).gap(7).p(9).rounded(6).border(1).border_color(t.border).bg(t.surface)
-        .child(h_flex().items_center().gap(6).child(dot(color.ink)).child(text(h.source,t.foreground,14)).child(div().flex_1()).child(badge(h.label,color)))
-        .child(text(h.detail,color.ink,11).whitespace_normal())
-        .child(text(`Cache freshness limit: ${h.freshnessLimit}`,t.muted,10)).children(pairs);
+      const id=key(h),selected=this.healthSelection===id;
+      const box=v_flex().id(`sync-health-${id}`);
+      const note=h.key==='core'&&h.state==='current'?'Reports are not proof of agent liveness or task success.':
+        h.key==='bridge'&&h.state==='unknown'?'Check connectivity and trust on the phone.':h.tone!=='done'?h.detail:'';
+      return (columns>1?box.flex_1():box.w_full().flex_none()).min_w(0).gap(4).p(7).rounded(6).border(1).border_color(selected?t.accent:t.border).bg(t.surface)
+        .child(h_flex().items_center().gap(5).flex_wrap().child(dot(color.ink)).child(text(h.source,t.foreground,13)).child(badge(h.label,color)))
+        .children(compactFacts(h).map(summaryLine))
+        .children(note?[text(note,h.tone==='done'?t.muted:color.ink,10).whitespace_normal()]:[])
+        .children(columns>1?[div().flex_1().min_h(0)]:[])
+        .child(h_flex().gap(5).items_center().flex_wrap()
+          .child(button(`health-details-${id}`,selected?'Hide details':'Details',selected,t,(_,cx)=>{this.healthSelection=selected?null:id;cx.notify();})));
     };
-    const layout=wide?h_flex().gap(8):v_flex().gap(8);
-    return v_flex().id('ops-health').flex_1().min_h(0).gap(7).overflow_y_scrollbar()
-      .child(text('Sync health',t.foreground,14).flex_none())
-      .child(text('Local status and cache evidence only. Start foreground sync from a terminal.',t.muted,11).whitespace_normal())
+    const rows=[];for(let i=0;i<cards.length;i+=columns){
+      rows.push((columns>1?h_flex().items_stretch():v_flex()).id('health-row-'+i).w_full().gap(6).flex_none().children(cards.slice(i,i+columns).map(card)));
+    }
+    const selected=cards.find(h=>key(h)===this.healthSelection);
+    const detailPanel=h=>{
+      const color=tone(h.tone,dark),facts=fullFacts(h),pairs=[];
+      for(let i=0;i<facts.length;i+=columns){
+        pairs.push((columns>1?h_flex():v_flex()).gap(6).children(facts.slice(i,i+columns).map(([label,value])=>v_flex().flex_1().min_w(0).gap(1)
+          .child(text(label,t.muted,10)).child(text(value,t.foreground,11).whitespace_normal()))));
+      }
+      return v_flex().id('health-detail-panel').w_full().min_w(0).flex_none().gap(5).p(8).rounded(6).border(1).border_color(t.border).bg(t.surface)
+        .child(h_flex().items_center().gap(6).flex_wrap().child(text(h.source+' evidence',t.foreground,13)).child(badge(h.label,color)))
+        .child(text(h.detail,color.ink,11).whitespace_normal())
+        .children(h.freshnessLimit?[text(`Cache freshness limit: ${h.freshnessLimit}`,t.muted,10)]:[]).children(pairs)
+        .children(h.key==='bridge'?[h_flex().child(button('health-open-services','Open Services',false,t,(_,cx)=>this.openServices(cx)))]:[])
+        .children(!h.key?[h_flex().child(button('health-configure-'+h.source.toLowerCase(),'Integrations',false,t,(_,cx)=>this.openIntegrations(cx)))]:[]);
+    };
+    return v_flex().id('ops-health').flex_1().min_h(0).gap(5).overflow_y_scrollbar()
+      .child(text('Integration health',t.foreground,13).flex_none())
+      .child(text('Local status and cache evidence only. Refresh does not sync or restart services. Verify phone connectivity on the phone.',t.muted,10).whitespace_normal())
       .children(this.requestError?[text(this.requestError,tone('review',dark).ink,11).whitespace_normal()]:[])
-      .child(layout.flex_none().children(health.map(card)));
+      .children(rows).children(selected?[detailPanel(selected)]:[]);
   }
   requestSync(cx){
     if(checking()||this.pending||this.loading||this.setupSaving)return;
@@ -423,6 +478,212 @@ export default class EngineeringOps extends View {
       // The regular timer reads worker acknowledgements. Do not launch a nested refresh.
       cx.notify();
     });
+  }
+  servicePath(){return `${appHome()}/data/engineering-ops/${SERVICES_PROFILE_FILE}`;}
+  async serviceLoad(cx){
+    if(checking()||this.serviceBusy)return;
+    this.serviceBusy=true;this.serviceError='';this.serviceNote='';this.serviceReview=null;this.serviceLoaded=false;cx.notify();
+    try{
+      const raw=await readTextFile(this.servicePath());
+      const profile=readServiceProfile(raw);
+      const mode=profile?.mode||(/^[A-Za-z]:[\\/]/.test(appHome())?'wsl':'linux');
+      if(profile)serviceAppHome(mode,appHome());
+      this.serviceRaw=raw;this.serviceProfile=profile;this.serviceMode=mode;
+      if(this.bridgeDiagnosticRequest?.raw!==raw){this.bridgeDiagnosticRequest=null;this.bridgeEvidence={setup:profile?.bridgeRepo?'configured':'optional'};}
+      this.serviceFlags={approvals:profile?.approvals||false,terminalView:profile?.terminalView||false,activityEvents:profile?.activityEvents||false};
+      this.serviceInputs={};
+      if(base.InputState?.new&&base.Input?.new)for(const [key,placeholder] of [['desktopRepo','/path/to/desktop-checkout'],['distro','e.g. Ubuntu-24.04'],['user','e.g. operator'],['bridgeRepo','/path/to/mobile-checkout (optional)']]){
+        const input=base.InputState.new({placeholder,value:profile?.[key]||''});
+        input.on('change',(_,c)=>{this.serviceReview=null;c.notify();});
+        this.serviceInputs[key]=input;
+      }
+      this.serviceEditing=!profile;this.serviceLoaded=true;
+    }catch(_){this.bridgeDiagnosticRequest=null;this.bridgeEvidence={setup:'unknown'};this.serviceError='Local Services setup could not be read. Review the local services-profile.json file before saving or launching.';}
+    finally{this.serviceBusy=false;cx.notify();}
+  }
+  openServices(cx){
+    this.mode='services';this.serviceReboot=false;
+    if(checking())return;
+    // Event context expires; all asynchronous reads use the task context.
+    return cx.spawn(async c=>this.serviceLoad(c));
+  }
+  pickServiceCheckout(key,cx){
+    if(checking()||this.serviceBusy||!this.serviceEditing||!this.serviceLoaded||!['desktopRepo','bridgeRepo'].includes(key)||typeof herdrApi.pickFolder!=='function')return;
+    const mode=this.serviceMode,distro=String(this.serviceInputs.distro?.value()??'').trim();
+    if(mode==='wsl'&&!distro){this.serviceError='Enter your existing WSL distribution first.';this.serviceInputs.distro?.focus?.();cx.notify();return;}
+    this.serviceBusy=true;this.serviceError='';cx.notify();
+    return cx.spawn(async c=>{
+      try{
+        const picked=await herdrApi.pickFolder({prompt:key==='desktopRepo'?'Choose the reviewed desktop repository':'Choose the optional mobile repository'});
+        if(picked!=null){
+          if(this.mode!=='services'||!this.serviceEditing||this.serviceMode!==mode||String(this.serviceInputs.distro?.value()??'').trim()!==distro)throw new Error('Changed');
+          this.serviceInputs[key].set_value(serviceCheckoutFromPicker(mode,distro,picked));
+          this.serviceReview=null;
+        }
+      }catch(_){this.serviceError='That folder is not a supported checkout path for the selected runtime. Enter the absolute Linux path manually.';}
+      this.serviceBusy=false;c.notify();
+    });
+  }
+  serviceDraft(){
+    const value=key=>String(this.serviceInputs?.[key]?.value()??'').trim();
+    const bridgeRepo=value('bridgeRepo');
+    if(this.serviceMode==='wsl'&&!value('distro')){this.serviceInputs.distro?.focus?.();throw new Error('Enter your existing WSL distribution.');}
+    if(this.serviceMode==='wsl'&&!value('user')){this.serviceInputs.user?.focus?.();throw new Error('Enter your existing WSL non-root username.');}
+    if(!value('desktopRepo')){this.serviceInputs.desktopRepo?.focus?.();throw new Error('Enter the absolute path to your reviewed desktop checkout.');}
+    const profile=serviceProfile({version:1,mode:this.serviceMode,desktopRepo:value('desktopRepo'),
+      distro:this.serviceMode==='wsl'?value('distro'):'',user:this.serviceMode==='wsl'?value('user'):'',
+      bridgeRepo,approvals:Boolean(bridgeRepo&&this.serviceFlags.approvals),terminalView:Boolean(bridgeRepo&&this.serviceFlags.terminalView),activityEvents:Boolean(bridgeRepo&&this.serviceFlags.activityEvents)});
+    serviceAppHome(profile.mode,appHome());
+    return profile;
+  }
+  saveServiceSetup(cx,forget=false){
+    if(checking()||this.serviceBusy||!this.serviceLoaded)return;
+    let next;
+    try{next=forget?null:this.serviceDraft();}
+    catch(error){const message=error?.message;this.serviceError=[
+      'Enter your existing WSL distribution.','Enter your existing WSL non-root username.',
+      'Enter the absolute path to your reviewed desktop checkout.','Desktop checkout must be an absolute Linux path.',
+      'Mobile checkout must be empty or an absolute Linux path.','Choose an existing WSL distribution and non-root user',
+      'Use Linux or Windows with a standard WSL drive mount'
+    ].includes(message)?message:'Check the setup fields. Use absolute Linux paths and the existing non-root WSL user.';cx.notify();return;}
+    const expected=this.serviceRaw,payload=JSON.stringify(next||{version:1,enabled:false});
+    this.serviceBusy=true;this.serviceError='';this.serviceReview=null;cx.notify();
+    return cx.spawn(async c=>{
+      try{
+        if(await readTextFile(this.servicePath())!==expected)throw new Error('Changed');
+        await writeTextFile(this.servicePath(),payload,expected);
+        if(await readTextFile(this.servicePath())!==payload)throw new Error('Save not confirmed');
+        this.serviceRaw=payload;this.serviceProfile=next;this.serviceEditing=!next;
+        this.bridgeDiagnosticRequest=null;this.bridgeEvidence={setup:next?.bridgeRepo?'configured':'optional'};
+        this.serviceNote=next?'Setup saved locally. Review your settings below, then start services when ready. No service was started.':'Local setup forgotten. Running services, if any, were not changed.';
+        if(!next){
+          for(const input of Object.values(this.serviceInputs))input.set_value('');
+          this.serviceFlags={approvals:false,terminalView:false,activityEvents:false};
+        }
+      }catch(_){this.serviceError='Setup save not confirmed. Reload Services before retrying.';this.serviceLoaded=false;}
+      this.serviceBusy=false;c.notify();
+    });
+  }
+  reviewServiceAction(action,cx,recordBridge=false){
+    if(checking()||!this.serviceLoaded||this.serviceBusy||this.serviceEditing||!this.serviceProfile)return;
+    try{
+      if(!commands().some(c=>c.name==='space.new')||!commands().some(c=>c.name==='layout.select'))throw new Error('Unavailable');
+      const diagnosticId=recordBridge&&action==='status'&&this.serviceProfile.bridgeRepo?`${Date.now()}-${Math.random().toString(36).slice(2,12)}`:null;
+      if(recordBridge&&!diagnosticId)throw new Error('Unavailable');
+      const argv=serviceConsoleArgs(this.serviceProfile,appHome(),action,diagnosticId);
+      this.serviceReview={action,argv,raw:this.serviceRaw,diagnosticId};this.serviceError='';this.serviceNote='';
+    }catch(_){this.serviceError='Visible local terminal launch is unavailable in this runtime. Use the manual Help commands.';}
+    cx.notify();
+  }
+  launchServiceAction(cx){
+    if(checking()||this.serviceBusy||this.serviceEditing||!this.serviceReview||!this.serviceLoaded)return;
+    const review=this.serviceReview;this.serviceReview=null;this.serviceBusy=true;this.serviceError='';cx.notify();
+    return cx.spawn(async c=>{
+      try{
+        const path=this.servicePath(),raw=await readTextFile(path);
+        if(raw!==review.raw||raw!==this.serviceRaw||this.mode!=='services')throw new Error('Changed');
+        const profile=readServiceProfile(raw);
+        const argv=serviceConsoleArgs(profile,appHome(),review.action,review.diagnosticId);
+        if(JSON.stringify(argv)!==JSON.stringify(review.argv)||!commands().some(c=>c.name==='space.new')||!commands().some(c=>c.name==='layout.select'))throw new Error('Changed');
+        await run('layout.select',{stack:this.stackId,child:'ops-workspace'});
+        if(await readTextFile(path)!==raw||this.mode!=='services'||!commands().some(c=>c.name==='space.new'))throw new Error('Changed');
+        // Always create a new local service space; never type in, replace or
+        // target an existing agent terminal. The CLI owns START/STOP consent.
+        const started=Date.now();
+        await run('space.new',{name:'Engineering Ops Services ('+review.action+')',machine:'',argv,focus:true,
+          ...(profile.mode==='linux'?{folder:profile.desktopRepo}:{})});
+        if(review.diagnosticId){
+          this.bridgeDiagnosticRequest={id:review.diagnosticId,raw,started};
+          this.bridgeEvidence={setup:'configured',requestedAt:started};
+        }
+        this.serviceNote=review.diagnosticId?'Bridge check requested. No services are started or stopped by status. Verify the result in the separate console, then return to Health and refresh evidence.':
+          'Separate service terminal requested. Your agents remain in their Spaces. Click an agent to return to its terminal; leave the service Space open while running. Verify the result in the service console.';
+      }catch(_){this.serviceError='Service terminal launch not confirmed. Review Spaces and the local service console before retrying.';}
+      this.serviceBusy=false;c.notify();
+    });
+  }
+  servicesPanel(t,dark,health,list){
+    const p=this.serviceProfile,editable=this.serviceLoaded&&!this.serviceBusy;
+    const panel=v_flex().id('ops-services-panel').flex_1().min_h(0).gap(8).overflow_y_scrollbar();
+    const paragraph=s=>text(s,t.muted,11).whitespace_normal();
+    const row=()=>h_flex().gap(6).items_center().flex_wrap();
+    const section=(title)=>v_flex().gap(8).p(12).bg(t.surface).border(1).border_color(t.border).rounded(6)
+      .flex_none().w_full().min_w(0).child(text(title,t.foreground,14).font_semibold());
+    const header=row().child(text('Services',t.foreground,16).font_semibold()).child(div().flex_1())
+      .child(button('services-help','Startup & shutdown Help',false,t,(_,c)=>{this.helpReturn='services';this.helpTopic='recovery';this.helpQuery='';this.helpSearchInput?.set_value('');this.mode='help';c.notify();}))
+      .child(button('services-reload','Reload setup',false,t,(_,c)=>this.openServices(c)));
+    panel.child(header);
+    if(this.serviceError)panel.child(text(this.serviceError,t.blocked,12).whitespace_normal().flex_none());
+    if(this.serviceNote)panel.child(text(this.serviceNote,this.serviceNote.startsWith('Setup saved locally.')?tone('done',dark).ink:t.muted,12).whitespace_normal().flex_none());
+    if(this.serviceBusy)panel.child(paragraph('Checking local Services setup…'));
+    const cards=health.map(h=>({label:h.source,status:h.label,detail:h.worker+' · Cache: '+h.cache,tone:h.tone}));
+    const bridge=bridgeHealth(this.bridgeEvidence);
+    cards.push({label:bridge.source,status:bridge.label,detail:bridge.detail,tone:bridge.tone});
+    cards.push({label:'Agent reports',status:String(list.length),detail:'Retained spaces are listed in Spaces',tone:'backlog'});
+    const statusCard=(card,i)=>v_flex().id('services-status-'+i).gap(4).p(8).border(1).border_color(t.border).rounded(6).bg(t.surface).flex_1().min_w(0)
+      .child(row().child(text(card.label,t.foreground,12).flex_none()).child(div().flex_1()).child(badge(card.status,tone(card.tone,dark))))
+      .child(paragraph(card.detail));
+    const statusCols=this.width>=1050?4:this.width>=620?2:1;
+    const statuses=v_flex().id('services-status-grid').gap(6).flex_none();
+    for(let i=0;i<cards.length;i+=statusCols){
+      statuses.child(h_flex().id('services-status-row-'+i).items_stretch().gap(6).flex_none().children(cards.slice(i,i+statusCols).map((card,n)=>statusCard(card,i+n))));
+    }
+    panel.child(statuses);
+    if(health.some(h=>h.worker==='Stopped'))panel.child(paragraph('Only restart reviewed workers. Do not restart a worker flagged by security software.'));
+    if(!this.serviceLoaded)return panel;
+    const columns=(id,fields)=>(this.width>=760?h_flex().items_stretch():v_flex()).id(id).gap(8).flex_none().children(fields);
+    if(p&&!this.serviceEditing){
+      const controls=section('Service controls')
+        .child(paragraph('Start and stop apply to one owned foreground console. Keys are entered at hidden prompts, not saved.'))
+        .children(p.bridgeRepo?[paragraph('Check bridge evidence records one local observation for Health using the v0.3.8 checkout. It does not verify your phone or change running services.')]:[])
+        .child(row().children([['start','Start all configured services'],['stop','Stop all owned services'],['status','Check service status']].map(([action,label])=>button('services-review-'+action,label,this.serviceReview?.action===action&&!this.serviceReview?.diagnosticId,t,(_,c)=>this.reviewServiceAction(action,c))))
+          .children(p.bridgeRepo?[button('services-review-bridge','Check bridge evidence',Boolean(this.serviceReview?.diagnosticId),t,(_,c)=>this.reviewServiceAction('status',c,true))]:[])
+          .child(div().flex_1()).child(button('services-reboot','Prepare for reboot',this.serviceReboot,t,(_,c)=>{this.serviceReboot=!this.serviceReboot;this.serviceReview=null;c.notify();})));
+      if(this.serviceReview){
+        const r=this.serviceReview;
+        controls.child(v_flex().gap(7).p(9).rounded(5).border(1).border_color(t.accent).bg(t.raised)
+          .child(text('Review '+r.action+' command',t.foreground,13).font_semibold())
+          .child(paragraph('Opens a separate local service Space and selects it for interactive prompts. Your agent terminals are not replaced. Review paths before continuing.'))
+          .child(text(JSON.stringify(r.argv),t.foreground,11).whitespace_normal())
+          .child(row().child(button('services-launch','Open '+r.action+' console',true,t,(_,c)=>this.launchServiceAction(c)))
+            .child(button('services-cancel','Cancel',false,t,(_,c)=>{this.serviceReview=null;c.notify();}))));
+      }
+      if(this.serviceReboot)controls.child(v_flex().gap(6).p(9).rounded(5).border(1).border_color(t.border)
+        .child(text('Full reboot checklist',t.foreground,13).font_semibold())
+        .child(paragraph('Finish or pause work and resolve pending requests in the real agent terminals. Exit idle agents normally without closing their Spaces.'))
+        .child(paragraph('Stop owned services and verify their actual output. Stop any separately managed local dashboard or SSH listener using its reviewed normal procedure. Disconnect mobile and close Herdr normally.'))
+        .child(paragraph('Use your existing OS startup launcher to reopen Herdr after reboot; review shell-only Spaces and resume exact original conversations manually. No OS reboot or agent exit is performed by these controls.'))
+        .child(button('services-reboot-stop','Review service stop',false,t,(_,c)=>this.reviewServiceAction('stop',c))));
+      panel.child(controls);
+      const saved=(key,label,value)=>v_flex().id('services-saved-'+key).min_w(0).flex_1().gap(3)
+        .child(paragraph(label)).child(text(value,t.foreground,12).whitespace_normal());
+      const features=[['Approvals',p.approvals],['Terminal previews',p.terminalView],['Activity events',p.activityEvents]]
+        .filter(([,enabled])=>enabled).map(([label])=>label).join(', ');
+      panel.child(v_flex().id('services-saved-setup').gap(8).p(12).bg(t.surface).border(1).border_color(t.border).rounded(6).flex_none().w_full().min_w(0)
+        .child(row().child(text('Saved service setup',t.foreground,14).font_semibold()).child(badge('Saved locally',tone('done',dark))).child(div().flex_1())
+          .child(button('services-edit','Edit setup',false,t,(_,c)=>{if(editable){this.serviceEditing=true;this.serviceReview=null;this.serviceNote='';this.serviceReboot=false;c.notify();}})))
+        .child(columns('services-saved-runtime',[saved('runtime','Runtime',p.mode==='wsl'?'Windows / WSL':'Linux'),...(p.mode==='wsl'?[saved('distro','WSL distribution',p.distro),saved('user','WSL username',p.user)]:[])]))
+        .child(columns('services-saved-repos',[saved('desktop','Desktop checkout',p.desktopRepo),saved('mobile','Mobile checkout',p.bridgeRepo||'Not configured (desktop only)')]))
+        .children(p.bridgeRepo?[saved('features','Enabled mobile options',features||'None')]:[])
+        .child(paragraph('These settings tell Herdr where to run the service scripts. Saving does not start services or verify that the folders exist. Use Check service status to test the configuration.')));
+    }else{
+      const setup=section('Local Services setup')
+        .child(paragraph('Choose where the service scripts run. These settings stay on this computer, with no keys or session IDs.'))
+      if(!Object.keys(this.serviceInputs||{}).length)return panel.child(setup.child(paragraph('Native input controls are unavailable. Use the manual Help commands.')));
+      const field=(key,label,description)=>v_flex().id('services-input-'+key).gap(3).min_w(0).flex_1().child(row().child(text(label,t.foreground,12).min_w(0)).child(div().flex_1()).children(['desktopRepo','bridgeRepo'].includes(key)&&typeof herdrApi.pickFolder==='function'?[button('services-browse-'+key,'Browse…',false,t,(_,c)=>this.pickServiceCheckout(key,c)).h(22)]:[]))
+        .child(h_flex().w_full().min_w(0).h(28).px(7).rounded(5).border(1).border_color(t.border).bg(t.raised)
+          .child(base.Input.new(this.serviceInputs[key]).id('services-field-'+key).flex_1().min_w(0).h(24)))
+        .child(paragraph(description));
+      setup.child(row().child(text('Runtime',t.muted,11)).children([['wsl','Windows / WSL'],['linux','Linux']].map(([mode,label])=>button('services-mode-'+mode,label,this.serviceMode===mode,t,(_,c)=>{if(editable){this.serviceMode=mode;c.notify();}}))))
+        .children(this.serviceMode==='wsl'?[columns('services-wsl-fields',[field('distro','WSL distribution','Your installed Linux environment. In PowerShell: wsl -l -q.'),field('user','WSL username (non-root)','Linux account that ran the services before. In WSL: whoami.')])]:[])
+        .child(columns('services-repo-fields',[field('desktopRepo','Desktop source folder','Reviewed repo containing scripts/services.py. In that folder: pwd.'),field('bridgeRepo','Mobile source folder (optional)','Repo containing bridge/run-supervised.sh. In that folder: pwd. Leave blank for desktop only.')]))
+        .child(row().child(text('Mobile options',t.muted,11)).children([['approvals','Approvals'],['terminalView','Terminal previews'],['activityEvents','Activity events']].map(([key,label])=>button('services-flag-'+key,label,this.serviceFlags[key],t,(_,c)=>{if(editable){this.serviceFlags[key]=!this.serviceFlags[key];c.notify();}}))))
+        .child(paragraph('Approvals lets your trusted phone respond to supported permission requests. Terminal previews show agent output and may reveal private data. Activity events sync observed changes to mobile.'))
+        .child(row().child(div().flex_1()).children(p?[button('services-cancel-edit','Cancel',false,t,(_,c)=>this.openServices(c)),button('services-forget','Forget setup',false,t,(_,c)=>this.saveServiceSetup(c,true))]:[])
+          .child(button('services-save','Save setup',true,t,(_,c)=>this.saveServiceSetup(c))));
+      panel.child(setup);
+    }
+    return panel;
   }
   openIntegrations(cx){
     if(this.setupLoading||this.setupSaving) return;
@@ -885,7 +1146,17 @@ export default class EngineeringOps extends View {
     }
     return pane;
   }
+  copyHelpCommand(id,command,cx){
+    if(checking())return;
+    try{
+      if(typeof cx.write_to_clipboard!=='function')throw new Error('Unavailable');
+      cx.write_to_clipboard(command);
+      this.helpCopy={id,message:'Copied'};
+    }catch(_){this.helpCopy={id,message:'Copy not available'};}
+    cx.notify();
+  }
   selectHelpTopic(topic,cx){
+    this.helpCopy=null;
     this.helpTopic=topic;
     this.helpQuery='';
     this.helpSearchInput?.set_value('');
@@ -898,7 +1169,7 @@ export default class EngineeringOps extends View {
     const topics=[
       {key:'overview',label:'Overview',title:'Using Engineering Ops',intro:'A desktop workspace for tickets, pull requests and agent activity.',sections:[
         {title:'Board and pull requests',parts:['Board shows Linear tickets by status. PRs shows pull requests, CI and review. Use the project filter to scope your work.']},
-        {title:'Attention and agents',parts:['Attention shows current requests and blockers. Open the native agent terminal to respond. The agent roster can link agents to exact current tickets.']},
+        {title:'Attention and agents',parts:['Attention shows current requests and blockers. Open the native agent terminal to respond. The agent roster can link agents to exact current tickets. Spaces lists existing native workspaces even when no agent reports a status.']},
         {title:'Digest and Projects',parts:['Delivery and current flow for selected projects. Today and Last 7 days affect dated totals, not current work.']},
         {title:'Activity',parts:['Observed agent, ticket and PR transitions. These are not proof of task completion or an audit log.']},
         {title:'About this installation',parts:['Engineering Ops is a standalone Herdr desktop mod. Version '+APP_VERSION+' is the installed mod version, not the Herdr core version.']}
@@ -910,6 +1181,9 @@ export default class EngineeringOps extends View {
           cmd('GitHub discovery','python3 scripts/portable_github.py --home /path/to/app-home discover --repository owner/repo')]},
         {title:'Choose a team and projects',parts:['Open Integrations, choose a team and projects, optionally map one GitHub repository, then save.'],action:'integrations'},
         {title:'Start and refresh watchers',parts:[
+          'The combined foreground console is the recommended desktop-only startup. No mobile repository, bridge, SSH or pairing is required. Use the same operating system as your former watchers and do not run both methods together.',
+          cmd('Start configured providers','python3 scripts/services.py --home /path/to/app-home start'),
+          'Alternatively, start the individual foreground watchers:',
           cmd('Linear watcher','python3 scripts/portable_linear.py --home /path/to/app-home watch'),
           cmd('GitHub watcher','python3 scripts/portable_github.py --home /path/to/app-home watch'),
           'On Windows PowerShell use py instead of python3 and the Windows app-home path. Ctrl+C stops a foreground watcher. Reload asks running workers to refresh. Click a sync status to diagnose cached or unavailable sources.']}
@@ -919,9 +1193,21 @@ export default class EngineeringOps extends View {
         {title:'What is saved',parts:['The local plaintext history file is data/engineering-ops/activity-history.json under the Herdr app home. It stores reduced scoped observations, not terminal output, prompts or credentials.']},
         {title:'Coverage and limitations',parts:['The desktop view must be running to observe changes. Missed samples cannot be reconstructed. Stale sources show unavailable counts rather than zero.']}
       ]},
-      {key:'mobile',label:'Android & bridge',title:'Connect the Android companion',intro:'The separate Android companion and bridge are not included in this desktop release. If you already have compatible companion and bridge software, pair your phone once through an authenticated SSH tunnel.',sections:[
+      {key:'recovery',label:'Startup & shutdown',title:'Shutdown and restore work',intro:'Preserve workspaces and recover the intended conversations without automatically repeating work.',sections:[
+        {title:'Before a full computer restart',parts:['Check Agents and Attention for working agents, pending requests and decisions. Finish or explicitly interrupt work in its own terminal. Save files and verify important changes and handoff notes in the correct checkout. Record the original agent program, profile, session ID and working directory locally. Do not kill sessions, close their Spaces or approve commands just to shut down.']},
+        {title:'Stop and close safely',parts:['Stop foreground integration watchers using Ctrl+C in their own terminals once no refresh is running. Stop any supervised mobile bridge using its documented normal stop procedure if installed. Close the desktop normally. Do not force-stop the core or WSL. A desktop-only restart differs from a computer reboot: retained shells can reappear without the agent process. A reboot does not guarantee unsaved process state will survive.']},
+        {title:'After starting your computer',parts:['Use your reviewed existing startup method only once. Connect the original machine, then choose Spaces in the right rail. A ready Space with Shell only or No agent reporting is not an active agent. If the connection or layout is unavailable, resolve it in Herdr before attempting to restore anything. Check the exact shell, agent program and session before resuming. Never run a resume command inside an already-running agent prompt.']},
+        {title:'Restore a conversation',parts:['In the original space at a clean shell prompt, use the same executable, profile, session ID and working directory used before shutdown. Examples are placeholders, not commands for your personal installation. Preserve any prior permission mode and manually verify the restored conversation before assigning new work.',
+          cmd('Codex in Bash','CODEX_HOME="/path/to/original/codex-home" /path/to/codex resume SESSION_ID'),
+          cmd('Claude Code in Bash (plan mode if that was the original mode)','CLAUDE_CONFIG_DIR="/path/to/original/claude-config" /path/to/claude --permission-mode plan --resume SESSION_ID'),
+          'Do not use the most recent session as a substitute for a verified ID. Resume restores context, not assurance that the previous task is still correct or complete.']},
+        {title:'Configure Services',action:'services',parts:['In Services, select Windows / WSL if your worker scripts run in WSL, or Linux if the app and scripts run on native Linux. The WSL distribution is the installed Linux environment; use the existing non-root Linux username that owns your workers.',cmd('Find installed WSL distributions (PowerShell)','wsl -l -q'),cmd('Find your Linux username (WSL)','whoami'),'Desktop source folder is the reviewed repository containing scripts/services.py, not the Windows Herdr app installation. Mobile source folder is the optional repository containing bridge/run-supervised.sh. Leave it blank for desktop-only use.',cmd('Find the absolute path from inside each checkout (WSL/Linux)','pwd'),'Browse can select a folder in the chosen WSL distribution or a standard mounted Windows drive on supported runtimes. Enable only the mobile options you use: approvals for permission requests, terminal previews for agent output (which may contain private data), and activity events for observed changes. Save setup stores paths and options on this computer only. The saved configuration remains visible below the service controls; select Edit setup to change it. Saving starts no services and does not verify that the folders exist. Use Check service status to test the configuration. Starting services selects a separate service Space for the prompts. Click any agent in the Agents rail to return to its terminal; the service console keeps running in its own Space. Do not close that Space while services are running. Do not share screenshots of your actual setup.']},
+        {title:'Start and stop services together',action:'services',parts:['Open Services, configure the local reviewed desktop checkout, then review and open a visible service terminal. Use the existing source folder containing scripts/services.py (not the app installation folder); run pwd in the checkout or use Browse on supported runtimes. No commands run on opening Help. From a reviewed desktop checkout, start the visible service console after confirming no previous workers are running or scheduled to start. Enter separate read-only keys at the hidden prompts. Keep the console open. Desktop-only use needs no mobile repository, bridge, SSH or pairing.',cmd('Check Linear and GitHub status','python3 scripts/services.py --home /path/to/app-home status'),cmd('Start both configured providers','python3 scripts/services.py --home /path/to/app-home start'),'For an existing manually operated trusted bridge in WSL, the service console can also own its supervisor. Use the original reviewed mobile checkout and only the bridge features you previously enabled.',cmd('Both providers and existing Windows/WSL bridge (optional features shown)','python3 scripts/services.py --home /mnt/c/Users/YOUR_WINDOWS_USER/.config/herdr-app --bridge-repo /path/to/mobile-checkout --bridge-windows-core --bridge-approvals --bridge-terminal-view --bridge-activity-events start'),'Before stopping, resolve pending requests in the real agent terminals. Press Ctrl+C in the service console, or use the stop command below in a second visible WSL terminal with the same app home and original Linux user. Confirm STOP and wait for the shutdown result. The stop command needs no bridge options or credentials.',cmd('Stop the matching foreground console (WSL/Linux)','python3 scripts/services.py --home /path/to/app-home stop'),'If stop is unconfirmed, inspect the original console before closing or rebooting. Windows-native or older consoles use Ctrl+C. Confirm providers are stopped, any owned bridge is offline and agent terminals are preserved.']},
+        {title:'Restart the desktop only',parts:['The installed Herdr guide documents app.restart for saving layout documents and restarting the desktop while keeping terminals running. Use the native command palette if supported, after checking agent state. This does not restart the operating system.']}
+      ]},
+      {key:'mobile',label:'Android & bridge',title:'Connect the Android companion',intro:'Pair your phone once through an authenticated SSH tunnel.',sections:[
         {title:'Start the desktop bridge',parts:[
-          'In the mobile repository in WSL, run as your normal Linux user. Example for Windows-native Herdr (replace YOUR_WINDOWS_USER). Check for an existing bridge before starting another.',
+          'The bridge is optional for desktop-only users and required for the Android app. If the combined desktop service console is already running the bridge, do not start another. Otherwise, in the mobile repository in WSL, run as your normal Linux user. Example for Windows-native Herdr (replace YOUR_WINDOWS_USER). Check for an existing bridge before starting another.',
           cmd('Check whether the bridge is running',"pgrep -af 'bridge/(supervise|server)\\.py'"),
           cmd('Start the supervised bridge','bash bridge/run-supervised.sh --home /mnt/c/Users/YOUR_WINDOWS_USER/.config/herdr-app --windows-core --enable-activity-events')]},
         {title:'Configure your SSH forward',parts:['In Termius, forward phone loopback 127.0.0.1:18765 to bridge loopback 127.0.0.1:18765 over authenticated SSH. Do not expose the bridge port to the internet.']},
@@ -943,15 +1229,17 @@ export default class EngineeringOps extends View {
     const query=this.helpQuery.trim().toLowerCase();
     const words=query.split(/\s+/).filter(Boolean);
     const paragraph=s=>text(s,t.foreground,12).min_w(0).whitespace_normal();
-    const command=p=>v_flex().w_full().min_w(0).gap(4).flex_none()
-      .child(text(p.label,t.muted,11).font_semibold().whitespace_normal())
+    const command=(p,id)=>v_flex().w_full().min_w(0).gap(4).flex_none()
+      .child(h_flex().items_center().gap(5).min_w(0).flex_wrap()
+        .child(text(p.label,t.muted,11).font_semibold().whitespace_normal().flex_1().min_w(0))
+        .child(button(id+'-copy',this.helpCopy?.id===id?this.helpCopy.message:'Copy',false,t,(_,c)=>this.copyHelpCommand(id,p.command,c)).h(24)))
       .child(div().w_full().min_w(0).p(8).rounded(5).bg(t.raised).text_size(12).text_color(t.foreground).whitespace_normal().child(p.command));
     const line=()=>div().w_full().h(1).bg(t.border).flex_none();
     const section=(part,prefix)=>v_flex().id(prefix).w_full().min_w(0).gap(7).flex_none()
       .child(text(part.title,t.foreground,14).font_semibold().whitespace_normal())
-      .children(part.parts.map(p=>typeof p==='string'?paragraph(p):command(p)))
+      .children(part.parts.map((p,i)=>typeof p==='string'?paragraph(p):command(p,prefix+'-command-'+i)))
       .children(part.action==='integrations'?[h_flex().child(button(prefix+'-open','Open integrations',false,t,(_,c)=>this.openIntegrations(c)))]
-        :part.action==='activity'?[h_flex().child(button(prefix+'-open','Open activity',false,t,(_,c)=>{this.mode='activity';c.notify();}))]:[]);
+        :part.action==='services'?[h_flex().child(button(prefix+'-open','Open Services',false,t,(_,c)=>this.openServices(c)))]:part.action==='activity'?[h_flex().child(button(prefix+'-open','Open activity',false,t,(_,c)=>{this.mode='activity';c.notify();}))]:[]);
     const wide=this.width>=760;
     const nav=wide?v_flex().id('help-topic-menu').w(180).h_full().min_h(0).gap(5).overflow_y_scrollbar().flex_none()
       :h_flex().id('help-topic-menu').w_full().items_start().flex_wrap().gap(5).flex_none();
@@ -995,7 +1283,7 @@ export default class EngineeringOps extends View {
     return pane;
   }
   render(cx){
-    const t=theme(); const dark=settings().dark; const list=agents(); const paneList=panes(); const tracked=trackingState(herdrApi); const terminals=liveTerminalRecords(herdrApi); const matches=matchTrackedAgents(list,tracked.state,terminals);
+    const dark=settings().dark; const t=engineeringTheme(theme(),dark); const list=agents(); const paneList=panes(); const tracked=trackingState(herdrApi); const terminals=liveTerminalRecords(herdrApi); const matches=matchTrackedAgents(list,tracked.state,terminals);
     const roster=trackedAgentRoster(list,this.snapshot,paneList,tracked.state,terminals);const names=new Map(roster.map(a=>[a.address,a]));
     const query=sharedSearch(herdrApi);const scoped=filterIssues(this.snapshot,this.project);const boardIssues=searchedIssues(this.snapshot,this.project,query,roster);const gh=githubFreshness(this.githubSnapshot,this.githubWorker,this.githubError);const prs=visiblePRs(this.githubSnapshot,this.project);const sync=freshness(this.snapshot);
     const githubInScope=Boolean(this.config?.github&&(this.project==='All'||this.project===this.config.github.project));
@@ -1059,6 +1347,7 @@ export default class EngineeringOps extends View {
       button('ops-activity','Activity',this.mode==='activity',t,(_,cx)=>{this.mode='activity';cx.notify();}),
       button('ops-digest','Digest',this.mode==='digest',t,(_,cx)=>{this.mode='digest';cx.notify();}),
       button('ops-projects','Projects',this.mode==='projects',t,(_,cx)=>{this.mode='projects';cx.notify();}),
+      button('ops-health-nav','Health',this.mode==='health',t,(_,cx)=>{this.mode='health';cx.notify();}),
       button('ops-inbox',`Attention (${inbox.length})${!linearCurrent||(githubInScope&&gh.stale)?' · partial':''}`,this.mode==='inbox',t,(_,cx)=>{this.mode='inbox';this.attentionSelection=null;this.attentionNotice='';cx.notify();})
     ];
     const agentStatus=[
@@ -1068,11 +1357,13 @@ export default class EngineeringOps extends View {
       ...(decisions?[badge(`${decisions} decision${decisions===1?'':'s'}`,tone('review',dark))]:[])
     ];
     const presets=SPLIT_PRESETS.map(p=>button(`ops-size-${p.key}`,p.label,false,t,(_,cx)=>this.resizeSplit(p,cx)));
-    const projects=this.mode==='help'?[]:this.mode==='integrations'?[button('ops-catalog-reload','Reload catalog',false,t,(_,cx)=>{if(!this.setupSaving)this.openIntegrations(cx);})]:this.mode==='health'?[text('All integrations',t.muted,11).flex_none()]:['All',...(this.config?.linear.projects||[])].map((p,idx)=>button(`project-${idx}`,p,this.project===p,t,(_,cx)=>{this.project=p;this.prTicket=null;this.prNumber=null;this.prFilter='all';this.attentionSelection=null;this.attentionNotice='';cx.notify();}));
+    const projects=['help','services'].includes(this.mode)?[]:this.mode==='integrations'?[button('ops-catalog-reload','Reload catalog',false,t,(_,cx)=>{if(!this.setupSaving)this.openIntegrations(cx);})]:this.mode==='health'?[text('All integrations',t.muted,11).flex_none()]:['All',...(this.config?.linear.projects||[])].map((p,idx)=>button(`project-${idx}`,p,this.project===p,t,(_,cx)=>{this.project=p;this.prTicket=null;this.prNumber=null;this.prFilter='all';this.attentionSelection=null;this.attentionNotice='';cx.notify();}));
     const backlog=this.mode==='board'&&this.snapshot&&!query?[toggleBacklog]:[];
-    const reviews=['digest','projects','activity','help'].includes(this.mode)||this.mode==='health'||this.mode==='integrations'||(this.mode==='board'&&query)?[]:[reviewControl];
+    const reviews=['digest','projects','activity','help','services'].includes(this.mode)||this.mode==='health'||this.mode==='integrations'||(this.mode==='board'&&query)?[]:[reviewControl];
     const ci=this.mode==='health'||this.mode==='integrations'?[]:[ciStatus];
-    const reload=button('ops-refresh',syncing?'Refreshing…':this.requestError?'Reload failed':workerOnline(this.worker)||workerOnline(this.githubWorker)?'Reload':'Refresh view',syncing,t,(_,cx)=>this.requestSync(cx));
+    const reload=this.mode==='health'?button('ops-refresh',this.loading?'Reading evidence.':'Refresh evidence',this.loading,t,(_,cx)=>this.refresh(cx)):
+      button('ops-refresh',syncing?'Refreshing…':this.requestError?'Reload failed':workerOnline(this.worker)||workerOnline(this.githubWorker)?'Reload':'Refresh view',syncing,t,(_,cx)=>this.requestSync(cx));
+    const servicesButton=button('ops-services','Services',this.mode==='services',t,(_,cx)=>this.openServices(cx));
     const integrationButton=button('ops-integrations','Integrations',this.mode==='integrations',t,(_,cx)=>this.openIntegrations(cx));
     const helpButton=button('ops-help','Help',this.mode==='help',t,(_,cx)=>{
       if(this.mode==='help')this.mode=this.helpReturn||'board';
@@ -1086,21 +1377,23 @@ export default class EngineeringOps extends View {
     ]:[];
     const row=()=>h_flex().items_center().gap(6);
     const header=this.width>=1200?[
-      toolbarRow('ops-title-row',row().child(title).child(version).children(nav).child(div().flex_1()).children(agentStatus).children(presets).child(integrationButton).child(settingsButton).child(helpButton)),
-      toolbarRow('ops-project-row',row().children(searchControls).children(projects).children(backlog).children(reviews).child(div().flex_1()).children(ci).child(linearStatus).child(githubStatus).child(reload))
+      toolbarRow('ops-title-row',row().child(title).child(version).children(nav).child(div().flex_1()).children(agentStatus).child(servicesButton).child(integrationButton).child(settingsButton).child(helpButton)),
+      toolbarRow('ops-project-row',row().children(searchControls).children(projects).children(backlog).children(reviews).child(div().flex_1()).children(presets).children(ci).child(linearStatus).child(githubStatus).child(reload))
     ]:[
-      toolbarRow('ops-title-row',row().child(title).child(version).child(div().flex_1()).children(presets).child(linearStatus).child(helpButton)),
-      toolbarRow('ops-nav-row',row().children(nav).child(div().flex_1()).children(agentStatus).child(reload).child(integrationButton).child(settingsButton)),
-      toolbarRow('ops-project-row',row().children(searchControls).children(projects).children(backlog).child(div().flex_1()).children(reviews).children(ci).child(githubStatus))
+      toolbarRow('ops-title-row',row().child(title).child(version).child(div().flex_1()).child(helpButton)),
+      toolbarRow('ops-nav-row',row().children(nav).child(div().flex_1()).children(agentStatus).child(reload).child(servicesButton).child(integrationButton).child(settingsButton)),
+      toolbarRow('ops-project-row',row().children(searchControls).children(projects).children(backlog).child(div().flex_1()).children(reviews).children(presets).children(ci).child(linearStatus).child(githubStatus))
     ];
     const root=v_flex().id('engineering-ops-root').on_size_change((size,cx)=>{if(this.width!==size.width){this.width=size.width;cx.notify();}}).size_full().bg(t.chrome).gap(6).p(9).children(header).children(this.mode==='board'&&this.searchError?[text(this.searchError,t.blocked,10).flex_none()]:[]).children(this.mode==='board'&&hiddenActive.length?[this.hiddenActiveRow(hiddenActive,t,dark,linearCurrent)]:[]);
     let body;
     if(this.mode==='help'){
       body=this.helpPanel(t);
+    } else if(this.mode==='services'){
+      body=this.servicesPanel(t,dark,health,list);
     } else if(this.mode==='integrations'){
       body=this.integrationsPanel(t,dark);
     } else if(this.mode==='health'){
-      body=this.healthPanel(t,dark,health);
+      body=this.healthPanel(t,dark,health,list);
     } else if(['digest','projects'].includes(this.mode)){
       body=this.reportPanel(t,dark,roster,linearCurrent,!gh.stale,cx);
     } else if(this.mode==='activity'){

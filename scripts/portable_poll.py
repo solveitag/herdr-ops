@@ -69,7 +69,7 @@ def refresh(directory, source, config, fetch):
     return data['fetchedAt']
 
 
-def watch(directory, source, config, fetch, interval=120, sleep=time.sleep, clock=time.monotonic):
+def watch(directory, source, config, fetch, interval=120, sleep=time.sleep, clock=time.monotonic, stop_requested=lambda: False):
     """Only a foreground invocation enters this loop. Scope is fixed for its life."""
     if interval < 60:
         raise SyncError('Minimum interval is 60 seconds')
@@ -77,7 +77,7 @@ def watch(directory, source, config, fetch, interval=120, sleep=time.sleep, cloc
     success = request = message = None
     next_sync = next_heartbeat = clock()
     try:
-        while scope_matches(directory, config):
+        while not stop_requested() and scope_matches(directory, config):
             now = clock()
             incoming = read_request(directory, config)
             if now >= next_sync or (incoming and incoming != request and now >= next_sync - interval + 10):
@@ -87,10 +87,12 @@ def watch(directory, source, config, fetch, interval=120, sleep=time.sleep, cloc
                     success = refresh(directory, source, config, fetch)
                     phase, message = 'idle', None
                 except (SyncError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                    if stop_requested():
+                        break
                     phase = 'error'
                     message = str(exc)[:200] if isinstance(exc, SyncError) else 'Sync failed; previous cache retained'
                     print(message, file=sys.stderr, flush=True)
-                if not scope_matches(directory, config):
+                if stop_requested() or not scope_matches(directory, config):
                     break
                 status(directory, source, config, phase, success, request, message)
                 next_sync, next_heartbeat = clock() + interval, clock() + 10
