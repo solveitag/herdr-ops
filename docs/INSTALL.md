@@ -57,13 +57,13 @@ For a replacement README screenshot, use a separate working demo profile and fic
 
 ## Updating or removing
 
-There is no automatic upgrade. The default installer refuses different existing files. To preserve an older installation, use the explicit `--side-by-side` option; it installs version-named mods and layout, leaving existing files, app-home data, settings and running sessions unchanged. Back up and test in a separate working profile first. For v0.3.8, the versioned layout is `engineering-ops-v0-3-8`; both mod names use the same suffix.
+There is no automatic upgrade. The default installer refuses different existing files. To preserve an older installation, use the explicit `--side-by-side` option; it installs version-named mods and layout, leaving existing files, app-home data, settings and running sessions unchanged. Back up and test in a separate working profile first. For v0.3.9, the versioned layout is `engineering-ops-v0-3-9`; both mod names use the same suffix.
 
 ```powershell
 py scripts/install.py --home "$herdrHome" --side-by-side --dry-run
 py scripts/install.py --home "$herdrHome" --side-by-side
-& $exe check (Join-Path $herdrHome 'mods\engineering-ops-v0-3-8')
-& $exe check (Join-Path $herdrHome 'mods\engineering-ops-agents-v0-3-8')
+& $exe check (Join-Path $herdrHome 'mods\engineering-ops-v0-3-9')
+& $exe check (Join-Path $herdrHome 'mods\engineering-ops-agents-v0-3-9')
 ```
 
 On Linux use `python3` and the installed `herdr-app` check command with the same names. Stop on any error; select the new layout manually only after both checks pass. Switch back to the prior layout for rollback. Neither installation mode changes the selected layout or restarts any process.

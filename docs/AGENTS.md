@@ -1,18 +1,11 @@
 # Agent reporting
 
-The vertical sidebar uses the agents and terminals reported by Herdr's native APIs. A displayed role is not proof of an agent's current ticket, and a ticket's status does not prove an agent has finished.
+The sidebar uses native Herdr agent and terminal reports. An agent status is separate from a Linear ticket status, and neither proves task success.
 
-When a **current** scoped Linear snapshot is available, use **Set ticket** to record a local assignment. A valid explicit report from the terminal takes precedence over the local assignment. Older session titles and branches are hints only. To focus the corresponding terminal, click its agent card. Right-click the agent to ask native Herdr to rename the pane.
+When a current scoped Linear snapshot is available, use **Set ticket** for a local owner assignment on a pane-associated agent. A verified current agent report takes precedence. Old sticky ticket labels, session titles and branches are historical hints only. Click a pane-associated agent card to focus its native terminal; right-click to rename its pane.
 
-An operator or opt-in agent can report a current ticket on its own exact live terminal using the installed core's documented label command:
+Live background agents without a pane appear as read-only observations. They have no native focus, rename, local tracking or attention-open action.
 
-```bash
-hc label <your-terminal> engineering-ops.ticket=ENG-123
-hc label <your-terminal> engineering-ops.ticket=none
-```
+For automatic reporting, review [the optional prompt hooks](CURRENT_TICKET_REPORTING.md). Use an exact first-line assignment declaration, such as `Assignment: ENG-123`, or `Assignment: none` to clear. Do not use a raw label command to impersonate another terminal or bypass hook validation. Older sticky ticket labels are not proof of a current assignment.
 
-Replace the example with the exact current ticket and terminal address. On completion or when switching tasks, clear or update the ticket label.
-
-For a business decision needed on the current ticket, report `engineering-ops.decision=ENG-123` (matching the explicit ticket) or `engineering-ops.decision=unlinked` if no ticket is involved. Clear the decision with `engineering-ops.decision=none` once resolved. Do not label other agents automatically.
-
-A native permission prompt is independent of an agent-reported business decision. If Herdr reports a blocker without a precise reason, the mod does not assume that it is an approval request. Open the actual terminal and respond there. Engineering Ops never submits approval, prompts an agent, or grants access. Demo or stale provider data cannot establish a current ticket assignment.
+The existing agent-reported business decision signal is independent of native permission requests. The mod never grants permissions, submits prompts or approves native requests. Inspect the actual terminal before acting. Demo or stale provider data cannot establish a current ticket title or action.

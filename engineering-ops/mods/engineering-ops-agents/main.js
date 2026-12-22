@@ -5,7 +5,7 @@ import * as base from 'gpui-base';
 import * as kit from 'gpui-kit';
 import * as herdrApi from 'herdr';
 import { agents, panes, appHome, readTextFile, checking, run, theme, settings, commands } from 'herdr';
-import { trackedAgentRoster, describeTrackedContext, sharedSearch, matchesAgentSearch, linearIssueUrl, isActiveAgent, agentAttentionOrder, trackingState, liveTerminalRecords, reportedTicket, trackingIdentity, sameTrackingIdentity, trackingChoices, updateTracking, trackedTicket, TRACKING_KEY, laneFor, freshness, workerOnline, parseIntegrationConfig, parsePortableBoard, parseScopedWorker } from './model.js';
+import { trackedAgentRoster, describeTrackedContext, sharedSearch, matchesAgentSearch, linearIssueUrl, isActiveAgent, agentAttentionOrder, trackingState, liveTerminalRecords, includeBackgroundAgents, reportedTicket, trackingIdentity, sameTrackingIdentity, trackingChoices, updateTracking, trackedTicket, TRACKING_KEY, laneFor, freshness, workerOnline, parseIntegrationConfig, parsePortableBoard, parseScopedWorker } from './model.js';
 
 // Solid semantic accents with separate dark/light foregrounds and surfaces.
 const PALETTE={
@@ -33,18 +33,30 @@ export default class AgentRail extends View {
   init(_p,cx){
     this.stackId='ops-terminal-stack';
     this.railMode=null;this.openingSpace=false;
-    this.snapshot=null;this.worker=null;this.error='';this.loading=false;this.visibleSync='';this.layoutError='';this.picker=null;this.pickerGroup='active';this.trackingError='';this.saving=false;
+    this.snapshot=null;this.worker=null;this.error='';this.loading=false;this.refreshEpoch=0;this.refreshStartedAt=null;this.refreshTask=null;this.visibleSync='';this.layoutError='';this.picker=null;this.pickerGroup='active';this.trackingError='';this.saving=false;
     if(checking()) return;
     this.refresh(cx);
     cx.timer.every(10000,cx=>this.refresh(cx));
   }
   refresh(cx){
-    if(this.loading||checking())return;
-    this.loading=true;
-    cx.spawn(async cx=>{
-      const dir=`${appHome()}/data/engineering-ops`;
-      let board=null,worker=null,error='';
-      try{
+    if(checking())return;
+    if(this.loading){
+      let done=false;
+      try{done=Boolean(this.refreshTask?.is_done?.());}catch(_){}
+      const elapsed=Date.now()-this.refreshStartedAt;
+      if(!done&&elapsed<30000&&elapsed>=-1000)return;
+      ++this.refreshEpoch;
+      try{this.refreshTask?.cancel?.();}catch(_){}
+      this.snapshot=null;this.worker=null;this.error='Local ticket refresh delayed; retrying.';
+      cx.notify();
+    }
+    this.loading=true;this.refreshStartedAt=Date.now();this.refreshTask=null;
+    const epoch=++this.refreshEpoch;
+    try{
+      const task=cx.spawn(async cx=>{
+        let board=null,worker=null,error='';
+        try{
+          const dir=`${appHome()}/data/engineering-ops`;
         const raw=await readTextFile(`${dir}/integration-config.json`);
         const config=parseIntegrationConfig(raw);
         if(config){
@@ -52,9 +64,21 @@ export default class AgentRail extends View {
           worker=parseScopedWorker(await readTextFile(`${dir}/portable-linear-status.json`),config,board);
           if(await readTextFile(`${dir}/integration-config.json`)!==raw)throw new Error('Scope changed');
         }
-      }catch(_){board=null;worker=null;error='Scoped Linear data unavailable';}
-      this.snapshot=board;this.worker=worker;this.error=error;this.loading=false;cx.notify();
-    });
+        }catch(_){board=null;worker=null;error='Scoped Linear data unavailable';}
+        finally{
+          if(epoch===this.refreshEpoch){
+            this.snapshot=board;this.worker=worker;this.error=error;
+            this.loading=false;this.refreshTask=null;this.refreshStartedAt=null;cx.notify();
+          }
+        }
+      });
+      if(epoch===this.refreshEpoch&&this.loading)this.refreshTask=task;
+    }catch(_){
+      if(epoch===this.refreshEpoch){
+        this.snapshot=null;this.worker=null;this.error='Unable to refresh local ticket evidence';
+        this.loading=false;this.refreshTask=null;this.refreshStartedAt=null;cx.notify();
+      }
+    }
   }
   current(){
     return this.snapshot?.source==='linear'&&!freshness(this.snapshot).stale&&!this.error&&workerOnline(this.worker)&&this.worker?.phase==='idle';
@@ -71,9 +95,9 @@ export default class AgentRail extends View {
     cx.notify();
   }
   async focus(address){
-    if(!address||checking()) return;
+    if(!address||checking()||!agents().some(a=>a.address===address&&a.pane)) return;
     await run('layout.select',{stack:this.stackId,child:'ops-agent'});
-    await run('agent.focus',{terminal:address});
+    if(agents().some(a=>a.address===address&&a.pane))await run('agent.focus',{terminal:address});
   }
   chooseTicket(a,cx){
     if(checking()) return;
@@ -267,27 +291,34 @@ export default class AgentRail extends View {
       .child(v_flex().id('ops-agent-rail-scroll').flex_1().min_h(0).overflow_y_scrollbar().gap(6)
         .children(filtered.length?filtered.map(a=>{
           const c=agentTone(a.status,dark), context=describeTrackedContext(a,linearCurrent);
+          const heading=h_flex().id(`ops-open-agent-${a.address}`).w_full().min_w(0).gap(5).items_center();
+          const detail=v_flex().id(`ops-agent-detail-${a.address}`).w_full().min_w(0).gap(3);
+          if(!a.background){
+            heading.cursor_pointer().hover(s=>s.bg(t.raised)).on_click(()=>this.focus(a.address));
+            detail.cursor_pointer().on_click(()=>this.focus(a.address));
+          }
           return v_flex().id(`ops-agent-${a.address}`).w_full().min_w(0).flex_none().gap(4).p(6).rounded(6).border(1)
             .border_color(a.needsYou?c.ink:a.decision?tone('review',dark).ink:a.focused?t.accent:t.border)
             .bg(a.focused?t.raised:t.surface)
-            .on_mouse_down('right',(_,cx)=>{cx.stop_propagation?.();this.renameAgent(a,cx);})
-            .child(h_flex().id(`ops-open-agent-${a.address}`).w_full().min_w(0).gap(5).items_center().cursor_pointer().hover(s=>s.bg(t.raised)).on_click(()=>this.focus(a.address))
+            .on_mouse_down('right',(_,cx)=>{if(!a.background){cx.stop_propagation?.();this.renameAgent(a,cx);}})
+            .child(heading
               .child(dot(c.ink))
               .child(div().flex_1().min_w(0).child(div().text_size(12).font_semibold().text_color(t.foreground).whitespace_normal().child(a.displayName)))
               .child(text(a.needsYou?.label||a.status||'unknown',c.ink,10).flex_none()))
             .child(h_flex().gap(4).items_center().flex_wrap().child(this.ticketLink(a,context,t,dark)).child(text(a.program,t.dim,10)).child(div().flex_1())
               .children(tracked.available&&a.canTrack?[button(`ops-set-ticket-${a.address}`,a.assignment?'Change':'Set ticket',false,t,(_,cx)=>this.chooseTicket(a,cx)).h(22).px(5)]:[]))
-            .child(v_flex().id(`ops-agent-detail-${a.address}`).w_full().min_w(0).gap(3).cursor_pointer().on_click(()=>this.focus(a.address))
+            .child(detail
+              .children(a.background?[text("Background agent · no attached pane",t.dim,10).whitespace_normal()]:[])
               .child(text(context.detail,t.muted,11).whitespace_normal())
               .children(a.issueStatusType==='completed'&&isActiveAgent(a)?[text('Active agent on completed ticket',tone('review',dark).ink,10).whitespace_normal()]:[])
               .children(a.needsYou?[text(a.needsYou.detail,c.ink,10).whitespace_normal()]:[])
-              .children(a.decision?[h_flex().gap(4).flex_wrap().child(badge('Decision needed',tone('review',dark))).child(text('Open to review',t.muted,10))]:[]));
+              .children(a.decision?[h_flex().gap(4).flex_wrap().child(badge('Decision needed',tone('review',dark))).child(text(a.background?'Review in Core':'Open to review',t.muted,10))]:[]));
         }):[text(query?'No matching agents':'No live agents',t.muted,11)]))
       .child(text('Right-click an agent to name its pane',t.dim,10).whitespace_normal().flex_none());
   }
   render(){
     const dark=settings().dark,t=engineeringTheme(theme(),dark),list=agents(),paneList=panes();
-    const tracked=trackingState(herdrApi),roster=trackedAgentRoster(list,this.snapshot,paneList,tracked.state,liveTerminalRecords(herdrApi));
+    const terminals=liveTerminalRecords(herdrApi),tracked=trackingState(herdrApi),roster=trackedAgentRoster(includeBackgroundAgents(list,terminals),this.snapshot,paneList,tracked.state,terminals);
     const inventory=this.spaceInventory(list,paneList);
     const mode=this.railMode||(inventory&&!roster.length?'spaces':'agents');
     if(!checking()&&(inventory||roster.length))this.railMode=mode;

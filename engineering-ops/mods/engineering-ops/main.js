@@ -6,7 +6,7 @@ import * as base from 'gpui-base';
 import { h_flex, v_flex } from 'gpui-base';
 import * as herdrApi from 'herdr';
 import { agents, panes, appHome, readTextFile, writeTextFile, checking, run, theme, settings, commands } from 'herdr';
-import { laneFor, SEARCH_KEY, normalizeSearch, sharedSearch, searchedIssues, hiddenActiveTickets, isActiveAgent, linearIssueUrl, matchTrackedAgents, trackedAgentRoster, trackingState, liveTerminalRecords, visibleBoardLanes, filterIssues, freshness, attentionGroups, attentionAgentContext, resolveAttentionAgent, workerOnline, syncHealth, githubFreshness, visiblePRs, indexPRsForTickets, checkBadge, prCardBadge, PR_FILTERS, filterPRs, prCounts, prFilterNeedsLive, SPLIT_PRESETS, parseIntegrationConfig, parseLinearCatalog, catalogCurrent, selectedConfig, parsePortableBoard, parseGithubCatalog, withGithubMapping, parsePortableGithub, parseScopedWorker, sameScope, ActivityTimeline, activitySamples, filteredActivity, activityContext, activityContextLookup, boundedPage, activityHeadline, activityTime, activityAttentionCurrent, APP_VERSION, HISTORY_DAYS, HISTORY_LIMIT, HISTORY_FILE, HISTORY_OFF, historyPayload, readHistory, engineeringReport, SERVICES_PROFILE_FILE, serviceAppHome, serviceProfile, readServiceProfile, serviceConsoleArgs, serviceCheckoutFromPicker } from './model.js';
+import { laneFor, SEARCH_KEY, normalizeSearch, sharedSearch, searchedIssues, hiddenActiveTickets, isActiveAgent, linearIssueUrl, matchTrackedAgents, trackedAgentRoster, trackingState, liveTerminalRecords, includeBackgroundAgents, visibleBoardLanes, filterIssues, freshness, attentionGroups, attentionAgentContext, resolveAttentionAgent, workerOnline, syncHealth, githubFreshness, visiblePRs, indexPRsForTickets, checkBadge, prCardBadge, PR_FILTERS, filterPRs, prCounts, prFilterNeedsLive, SPLIT_PRESETS, parseIntegrationConfig, parseLinearCatalog, catalogCurrent, selectedConfig, parsePortableBoard, parseGithubCatalog, withGithubMapping, parsePortableGithub, parseScopedWorker, sameScope, ActivityTimeline, activitySamples, filteredActivity, activityContext, activityContextLookup, boundedPage, activityHeadline, activityTime, activityAttentionCurrent, APP_VERSION, HISTORY_DAYS, HISTORY_LIMIT, HISTORY_FILE, HISTORY_OFF, historyPayload, readHistory, engineeringReport, SERVICES_PROFILE_FILE, serviceAppHome, serviceProfile, readServiceProfile, serviceConsoleArgs, serviceCheckoutFromPicker } from './model.js';
 
 // Solid semantic accents with separate dark/light foregrounds and surfaces.
 const PALETTE={
@@ -42,7 +42,7 @@ const toolbarRow=(id,row)=>v_flex().id(id).w_full().h(34).flex_none().overflow_h
 export default class EngineeringOps extends View {
   init(_p,cx) {
     this.stackId='ops-terminal-stack';
-    this.snapshot=null; this.error=''; this.loading=false; this.refreshEpoch=0; this.project='All'; this.mode='board'; this.lane='working'; this.width=1200; this.showBacklog=false; this.showReview=false;
+    this.snapshot=null; this.error=''; this.loading=false; this.refreshEpoch=0; this.refreshStartedAt=null; this.refreshTask=null; this.refreshNotice=''; this.historyPausedAfterTimeout=false; this.project='All'; this.mode='board'; this.lane='working'; this.width=1200; this.showBacklog=false; this.showReview=false;
     this.worker=null; this.githubWorker=null; this.workerStatusError=false; this.githubStatusError=false; this.githubSnapshot=null; this.githubError=''; this.prTicket=null; this.prNumber=null; this.prFilter='all'; this.layoutError=''; this.pending=null; this.requestError='';  this.visibleSync='';
     this.config=null;this.activeRaw=null;this.catalog=null;this.catalogRaw=null;this.configRaw=null;
     this.timeline=new ActivityTimeline();this.activitySource='All';this.activityExpanded=null;this.activityPage=0;this.activityPageKey='';this.lanePages=new Map();this.boardPageKey='';
@@ -103,14 +103,43 @@ export default class EngineeringOps extends View {
       .children(groups.map(({ticket,issue,agents})=>h_flex().id(`hidden-active-${ticket}`).gap(5).items_center().rounded(5).bg(t.surface).border(1).border_color(t.border).px(7).h(28).flex_none()
         .child(this.ticketLink(ticket,`hidden-linear-link-${ticket}`,t))
         .child(badge(issue?(linearCurrent?'':'Cached: ')+issue.status:'Not in Linear cache',tone(issue&&laneFor(issue)||'backlog',dark)))
-        .children(agents.map(a=>button(`hidden-focus-${a.address}`,a.displayName,false,t,()=>this.focus(a.address)))))));
+        .children(agents.map(a=>a.background?text(a.displayName+" (background)",t.muted,10):button(`hidden-focus-${a.address}`,a.displayName,false,t,()=>this.focus(a.address)))))));
+  }
+  refreshStalled(now=Date.now()){
+    if(!this.loading)return false;
+    try{if(this.refreshTask?.is_done?.())return true;}catch(_){}
+    return this.refreshStartedAt!==null&&(now-this.refreshStartedAt>=30000||now<this.refreshStartedAt-1000);
+  }
+  invalidateRefresh(){
+    ++this.refreshEpoch;
+    const task=this.refreshTask;
+    this.loading=false;this.refreshTask=null;this.refreshStartedAt=null;
+    try{task?.cancel?.();}catch(_){}
+  }
+  refreshFailed(message){
+    this.worker=null;this.githubWorker=null;this.error=message;this.githubError=message;
+    this.refreshNotice=message;this.timeline.gap();
   }
   refresh(cx) {
-    if(this.loading||this.setupSaving||this.historyBusy||checking())return;
-    this.loading=true;
+    if(this.setupSaving||checking())return;
+    if(this.loading){
+      if(!this.refreshStalled())return;
+      this.invalidateRefresh();
+      // An interrupted history write may still be settling. Do not start
+      // another write in this view; never interfere with a separate manual save.
+      if(this.historyBusy){
+        this.historyPausedAfterTimeout=true;this.historyBusy=false;
+        this.historyUnavailable('Saved history paused after interrupted refresh. Reopen the view to retry.');
+      }
+      this.refreshFailed('Local evidence refresh delayed; retrying.');
+      cx.notify();
+    }
+    if(this.historyBusy)return;
+    this.loading=true;this.refreshStartedAt=Date.now();
     const epoch=++this.refreshEpoch;
     try{
-      cx.spawn(async cx=>{
+      const task=cx.spawn(async cx=>{
+        try{
         const dir=`${appHome()}/data/engineering-ops`;
         const bridgeRequest=this.bridgeDiagnosticRequest;
         const bridgeEvidence=await this.readBridgeEvidence(dir,bridgeRequest);
@@ -164,11 +193,21 @@ export default class EngineeringOps extends View {
           if(!this.pending.targets.length)this.pending=null;
           else if(Date.now()-this.pending.started>180000){this.requestError='Refresh not confirmed';this.pending=null;}
         }
-        this.loading=false;cx.notify();
+        this.refreshNotice='';
+        }catch(_){
+          if(epoch===this.refreshEpoch)this.refreshFailed('Unable to refresh local evidence; retrying.');
+        }finally{
+          if(epoch===this.refreshEpoch){
+            this.loading=false;this.refreshTask=null;this.refreshStartedAt=null;cx.notify();
+          }
+        }
       });
+      if(epoch===this.refreshEpoch&&this.loading)this.refreshTask=task;
     }catch(_){
-      this.loading=false;this.error='Unable to refresh local snapshots';
-      this.githubError=this.error;this.timeline.gap();cx.notify();
+      if(epoch===this.refreshEpoch){
+        this.loading=false;this.refreshTask=null;this.refreshStartedAt=null;
+        this.refreshFailed('Unable to refresh local evidence; retrying.');cx.notify();
+      }
     }
   }
 
@@ -179,6 +218,7 @@ export default class EngineeringOps extends View {
     this.historyError=message;
   }
   async prepareHistory(config,raw,epoch){
+    if(this.historyPausedAfterTimeout)return;
     if(!config||this.snapshot?.source==='demo'||this.githubSnapshot?.source==='demo'){
       if(this.historyScope!==null)this.timeline.reset();
       this.historyUnavailable('');this.historyScope=null;return;
@@ -196,33 +236,39 @@ export default class EngineeringOps extends View {
       // a fresh opt-in. Never restore a different scope's historical rows.
       if(data.mismatch){
         await writeTextFile(this.historyPath(),HISTORY_OFF,stored);
+        if(epoch!==this.refreshEpoch)return;
         if(await readTextFile(this.historyPath())!==HISTORY_OFF)throw new Error('Not confirmed');
+        if(epoch!==this.refreshEpoch)return;
         this.historyRaw=HISTORY_OFF;
       }
       if(epoch!==this.refreshEpoch)return;
       this.historyDays=data.days;this.timeline.limit=data.days?HISTORY_LIMIT:80;
       this.timeline.events=data.events;this.historyReady=true;this.historySavedCount=data.events.length;
-    }catch(_){this.historyUnavailable('Saved history unavailable. Reopen the view to retry.');}
-    finally{this.historyBusy=false;}
+    }catch(_){if(epoch===this.refreshEpoch)this.historyUnavailable('Saved history unavailable. Reopen the view to retry.');}
+    finally{if(epoch===this.refreshEpoch)this.historyBusy=false;}
   }
   async flushHistory(config,raw,epoch){
+    if(this.historyPausedAfterTimeout)return;
     if(!config||!this.historyReady||!this.historyDays||this.historyScope!==JSON.stringify(config))return;
     this.historyBusy=true;
     try{
       const payload=historyPayload(config,this.historyDays,this.timeline.events);
       if(await readTextFile(`${appHome()}/data/engineering-ops/integration-config.json`)!==raw||epoch!==this.refreshEpoch)return;
       if(await readTextFile(this.historyPath())!==this.historyRaw)throw new Error('History changed');
+      if(epoch!==this.refreshEpoch)return;
       if(payload!==this.historyRaw){
         await writeTextFile(this.historyPath(),payload,this.historyRaw);
+        if(epoch!==this.refreshEpoch)return;
         if(await readTextFile(this.historyPath())!==payload)throw new Error('Not confirmed');
+        if(epoch!==this.refreshEpoch)return;
         this.historyRaw=payload;
       }
       this.historySavedCount=JSON.parse(payload).events.length;
       // Age out both current and restored rows on the regular refresh.
       const cutoff=Date.now()-this.historyDays*86400000;
       this.timeline.events=this.timeline.events.filter(e=>Date.parse(e.observedAt)>=cutoff).slice(0,HISTORY_LIMIT);
-    }catch(_){this.historyUnavailable('Saved history paused: local file changed or could not be written.');}
-    finally{this.historyBusy=false;}
+    }catch(_){if(epoch===this.refreshEpoch)this.historyUnavailable('Saved history paused: local file changed or could not be written.');}
+    finally{if(epoch===this.refreshEpoch)this.historyBusy=false;}
   }
   changeHistory(days,cx,clear=false){
     if(checking()||!this.config||!this.historyReady||this.historyBusy||this.loading||this.setupSaving||(!HISTORY_DAYS.includes(days)&&days!==0))return;
@@ -253,8 +299,8 @@ export default class EngineeringOps extends View {
       const reported=agents();
       if(Array.isArray(reported)){
         terminals=liveTerminalRecords(herdrApi);
-        const next=trackedAgentRoster(reported,this.snapshot,panes(),trackingState(herdrApi).state,terminals);
-        list=reported;roster=next;
+        list=includeBackgroundAgents(reported,terminals);
+        roster=trackedAgentRoster(list,this.snapshot,panes(),trackingState(herdrApi).state,terminals);
       }
     }catch(_){}
     return activitySamples({board:this.snapshot,github:this.githubSnapshot,linearCurrent,githubCurrent,agentList:list,roster,terminals});
@@ -461,7 +507,9 @@ export default class EngineeringOps extends View {
       .children(rows).children(selected?[detailPanel(selected)]:[]);
   }
   requestSync(cx){
-    if(checking()||this.pending||this.loading||this.setupSaving)return;
+    if(checking()||this.setupSaving)return;
+    if(this.loading){if(this.refreshStalled())this.refresh(cx);return;}
+    if(this.pending)return;
     const config=this.config,raw=this.activeRaw;
     const targets=[['linear',this.worker],['github',this.githubWorker]].filter(([,w])=>workerOnline(w)).map(([name])=>name);
     if(!config||!targets.length){this.refresh(cx);return;}
@@ -635,7 +683,7 @@ export default class EngineeringOps extends View {
     if(p&&!this.serviceEditing){
       const controls=section('Service controls')
         .child(paragraph('Start and stop apply to one owned foreground console. Keys are entered at hidden prompts, not saved.'))
-        .children(p.bridgeRepo?[paragraph('Check bridge evidence records one local observation for Health using the v0.3.8 checkout. It does not verify your phone or change running services.')]:[])
+        .children(p.bridgeRepo?[paragraph('Check bridge evidence records one local observation for Health using the configured compatible desktop checkout. It does not verify your phone or change running services.')]:[])
         .child(row().children([['start','Start all configured services'],['stop','Stop all owned services'],['status','Check service status']].map(([action,label])=>button('services-review-'+action,label,this.serviceReview?.action===action&&!this.serviceReview?.diagnosticId,t,(_,c)=>this.reviewServiceAction(action,c))))
           .children(p.bridgeRepo?[button('services-review-bridge','Check bridge evidence',Boolean(this.serviceReview?.diagnosticId),t,(_,c)=>this.reviewServiceAction('status',c,true))]:[])
           .child(div().flex_1()).child(button('services-reboot','Prepare for reboot',this.serviceReboot,t,(_,c)=>{this.serviceReboot=!this.serviceReboot;this.serviceReview=null;c.notify();})));
@@ -715,7 +763,7 @@ export default class EngineeringOps extends View {
     this.setupSaving=true;
     // Local cache reads need not block an explicit save. Invalidate any
     // in-flight read; the compare-and-write checks below still protect setup.
-    ++this.refreshEpoch;this.loading=false;
+    this.invalidateRefresh();
     this.integrationError='';this.integrationNote='';cx.notify();
     // The click context expires at the end of the synchronous event. Use
     // the task context for all asynchronous work and notifications.
@@ -939,9 +987,9 @@ export default class EngineeringOps extends View {
       .children(rows.length?rows:[text(empty,t.muted,12)]));
   }
   async focus(address){
-    if(!address||checking()) return;
+    if(!address||checking()||!agents().some(a=>a.address===address&&a.pane)) return;
     await run('layout.select',{stack:this.stackId,child:'ops-agent'});
-    await run('agent.focus',{terminal:address});
+    if(agents().some(a=>a.address===address&&a.pane))await run('agent.focus',{terminal:address});
   }
   currentAttentionContext(target){
     const list=agents(), terminals=liveTerminalRecords(herdrApi), tracked=trackingState(herdrApi);
@@ -1029,7 +1077,7 @@ export default class EngineeringOps extends View {
         .child(button(`pr-card-${i.identifier}`,prLabel,false,t,(_,cx)=>this.showPRs(i.identifier,cx)))
         .child(badge(ci.label,tone(ci.tone,dark))));
     }
-    for(const a of aList) card=card.child(button(`focus-${i.identifier}-${a.address}`,`Open ${names.get(a.address)?.displayName||a.program?.name||'agent'}`,false,t,()=>this.focus(a.address)));
+    for(const a of aList) card=card.child(a.background?text(`${names.get(a.address)?.displayName||a.program?.name||"Agent"} · Background (no attached pane)`,t.muted,10).whitespace_normal():button(`focus-${i.identifier}-${a.address}`,`Open ${names.get(a.address)?.displayName||a.program?.name||'agent'}`,false,t,()=>this.focus(a.address)));
     return card;
   }
   laneColumn(lane, page, matches,t,dark,names,linearCurrent,relatedPRs,githubStale,cx){
@@ -1283,7 +1331,7 @@ export default class EngineeringOps extends View {
     return pane;
   }
   render(cx){
-    const dark=settings().dark; const t=engineeringTheme(theme(),dark); const list=agents(); const paneList=panes(); const tracked=trackingState(herdrApi); const terminals=liveTerminalRecords(herdrApi); const matches=matchTrackedAgents(list,tracked.state,terminals);
+    const dark=settings().dark; const t=engineeringTheme(theme(),dark); const terminals=liveTerminalRecords(herdrApi); const list=includeBackgroundAgents(agents(),terminals); const paneList=panes(); const tracked=trackingState(herdrApi); const matches=matchTrackedAgents(list,tracked.state,terminals);
     const roster=trackedAgentRoster(list,this.snapshot,paneList,tracked.state,terminals);const names=new Map(roster.map(a=>[a.address,a]));
     const query=sharedSearch(herdrApi);const scoped=filterIssues(this.snapshot,this.project);const boardIssues=searchedIssues(this.snapshot,this.project,query,roster);const gh=githubFreshness(this.githubSnapshot,this.githubWorker,this.githubError);const prs=visiblePRs(this.githubSnapshot,this.project);const sync=freshness(this.snapshot);
     const githubInScope=Boolean(this.config?.github&&(this.project==='All'||this.project===this.config.github.project));
@@ -1361,8 +1409,9 @@ export default class EngineeringOps extends View {
     const backlog=this.mode==='board'&&this.snapshot&&!query?[toggleBacklog]:[];
     const reviews=['digest','projects','activity','help','services'].includes(this.mode)||this.mode==='health'||this.mode==='integrations'||(this.mode==='board'&&query)?[]:[reviewControl];
     const ci=this.mode==='health'||this.mode==='integrations'?[]:[ciStatus];
-    const reload=this.mode==='health'?button('ops-refresh',this.loading?'Reading evidence.':'Refresh evidence',this.loading,t,(_,cx)=>this.refresh(cx)):
-      button('ops-refresh',syncing?'Refreshing…':this.requestError?'Reload failed':workerOnline(this.worker)||workerOnline(this.githubWorker)?'Reload':'Refresh view',syncing,t,(_,cx)=>this.requestSync(cx));
+    const stalled=this.refreshStalled();
+    const reload=this.mode==='health'?button('ops-refresh',stalled?'Retry evidence':this.loading?'Reading evidence.':'Refresh evidence',this.loading&&!stalled,t,(_,cx)=>this.refresh(cx)):
+      button('ops-refresh',stalled?'Retry view':syncing?'Refreshing…':this.requestError?'Reload failed':workerOnline(this.worker)||workerOnline(this.githubWorker)?'Reload':'Refresh view',syncing,t,(_,cx)=>this.requestSync(cx));
     const servicesButton=button('ops-services','Services',this.mode==='services',t,(_,cx)=>this.openServices(cx));
     const integrationButton=button('ops-integrations','Integrations',this.mode==='integrations',t,(_,cx)=>this.openIntegrations(cx));
     const helpButton=button('ops-help','Help',this.mode==='help',t,(_,cx)=>{
@@ -1384,7 +1433,7 @@ export default class EngineeringOps extends View {
       toolbarRow('ops-nav-row',row().children(nav).child(div().flex_1()).children(agentStatus).child(reload).child(servicesButton).child(integrationButton).child(settingsButton)),
       toolbarRow('ops-project-row',row().children(searchControls).children(projects).children(backlog).child(div().flex_1()).children(reviews).children(presets).children(ci).child(linearStatus).child(githubStatus))
     ];
-    const root=v_flex().id('engineering-ops-root').on_size_change((size,cx)=>{if(this.width!==size.width){this.width=size.width;cx.notify();}}).size_full().bg(t.chrome).gap(6).p(9).children(header).children(this.mode==='board'&&this.searchError?[text(this.searchError,t.blocked,10).flex_none()]:[]).children(this.mode==='board'&&hiddenActive.length?[this.hiddenActiveRow(hiddenActive,t,dark,linearCurrent)]:[]);
+    const root=v_flex().id('engineering-ops-root').on_size_change((size,cx)=>{if(this.width!==size.width){this.width=size.width;cx.notify();}}).size_full().bg(t.chrome).gap(6).p(9).children(header).children(this.refreshNotice?[text(this.refreshNotice,t.muted,11).flex_none()]:[]).children(this.mode==='board'&&this.searchError?[text(this.searchError,t.blocked,10).flex_none()]:[]).children(this.mode==='board'&&hiddenActive.length?[this.hiddenActiveRow(hiddenActive,t,dark,linearCurrent)]:[]);
     let body;
     if(this.mode==='help'){
       body=this.helpPanel(t);
