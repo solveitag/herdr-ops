@@ -386,7 +386,7 @@ test('ticket selection refuses stale cache and changed identity',async()=>{
 });
 
 test('native label changes override old owner assignment and surface approval across both views',async()=>{
- const a={...list[0],status:'blocked'}, terminalList=[{address:a.address,state:'live',status:'blocked',report:{state:'blocked',kind:'permission'},labels:{[model.REPORTED_TICKET_LABEL]:'DEV-1'}}];
+ const a={...list[0],status:'blocked'}, terminalList=[{address:a.address,state:'live',turn:1,status:'blocked',report:{state:'blocked',kind:'permission'},labels:{'engineering-ops.assignment':'v1:1:DEV-1'}}];
  const sharedState=new Map([[model.TRACKING_KEY,model.updateTracking(model.parseTracking(null),a,'DEV-2')]]);
  const {instance:rail,calls}=view({modName:'engineering-ops-agents',agentList:[a],terminalList,sharedState});
  const {instance:board}=view({agentList:[a],terminalList,sharedState});
@@ -401,7 +401,7 @@ test('native label changes override old owner assignment and surface approval ac
  assert.match(strings(board.render(cx)),/Native permission request/);
  await click(tree,'ops-open-agent-t1');
  assert.deepEqual(calls,[['layout.select',{stack:'ops-terminal-stack',child:'ops-agent'}],['agent.focus',{terminal:'t1'}]]);
- terminalList[0]={...terminalList[0],labels:{[model.REPORTED_TICKET_LABEL]:'none'},report:{state:'blocked',kind:'question'}};
+ terminalList[0]={...terminalList[0],labels:{'engineering-ops.assignment':'v1:1:none'},report:{state:'blocked',kind:'question'}};
  tree=rail.render(cx);
  assert.match(strings(tree),/Agent-reported no current ticket/);
  assert.match(strings(tree),/Question/);
@@ -414,14 +414,14 @@ test('a ticket report arriving while the picker is open prevents a conflicting w
  const {instance:v}=view({modName:'engineering-ops-agents',agentList:[a],terminalList,sharedState});
  click(v.render(cx),'ops-set-ticket-t1');
  const picker=v.render(cx);
- terminalList.push({address:a.address,state:'live',labels:{[model.REPORTED_TICKET_LABEL]:'DEV-2'}});
+ terminalList.push({address:a.address,state:'live',turn:1,labels:{'engineering-ops.assignment':'v1:1:DEV-2'}});
  await click(picker,'ops-track-ticket-DEV-1');
  assert.match(strings(v.render(cx)),/Agent now reports its own ticket/);
  assert.equal(sharedState.size,0);
 });
 
 test('owner decision badge on an idle agent, linked card and Attention clears when reported cleared',async()=>{
- const a={...list[0],status:'idle'}, terminalList=[{address:a.address,state:'live',status:'idle',labels:{[model.REPORTED_TICKET_LABEL]:'DEV-1',[model.DECISION_LABEL]:'DEV-1'}}];
+ const a={...list[0],status:'idle'}, terminalList=[{address:a.address,state:'live',turn:1,status:'idle',labels:{'engineering-ops.assignment':'v1:1:DEV-1',[model.DECISION_LABEL]:'DEV-1'}}];
  const {instance:rail,calls}=view({modName:'engineering-ops-agents',agentList:[a],terminalList});
  const {instance:board,calls:boardCalls}=view({agentList:[a],terminalList});
  board.snapshot.issues=[{...issue,status:'In Progress'}];board.githubSnapshot={...github,prs:[]};
@@ -439,12 +439,12 @@ test('owner decision badge on an idle agent, linked card and Attention clears wh
  await click(inbox,'attention-open-0');
  assert.deepEqual(boardCalls,[['layout.select',{stack:'ops-terminal-stack',child:'ops-agent'}],['agent.focus',{terminal:'t1'}]]);
  assert.deepEqual(calls,[],'label display performs no commands');
- terminalList[0]={...terminalList[0],labels:{[model.REPORTED_TICKET_LABEL]:'DEV-1',[model.DECISION_LABEL]:'none'}};
+ terminalList[0]={...terminalList[0],labels:{'engineering-ops.assignment':'v1:1:DEV-1',[model.DECISION_LABEL]:'none'}};
  assert.doesNotMatch(strings(rail.render(cx)),/Decision needed|1 decision/);
  assert.match(strings(id(board.render(cx),'ops-inbox')),/Attention \(0\)/);
 });
 test('unassigned coordinator decision remains visible even when ticket and PR data are unavailable',()=>{
- const a={...list[0],status:'done'}, terminalList=[{address:a.address,state:'live',status:'done',labels:{[model.REPORTED_TICKET_LABEL]:'none',[model.DECISION_LABEL]:'unlinked'}}];
+ const a={...list[0],status:'done'}, terminalList=[{address:a.address,state:'live',turn:1,status:'done',labels:{'engineering-ops.assignment':'v1:1:none',[model.DECISION_LABEL]:'unlinked'}}];
  const {instance:rail}=view({modName:'engineering-ops-agents',agentList:[a],terminalList});
  const {instance:board}=view({agentList:[a],terminalList});
  rail.snapshot=board.snapshot=null;board.githubSnapshot=null;
@@ -831,7 +831,7 @@ test('foreground worker acknowledgements are scoped and stale previous status ca
 });
 
 test('board search drives both views, reveals matching review lanes and clears back to defaults',()=>{
- const state=new Map(),terminalList=[{address:'t1',state:'live',labels:{'engineering-ops.ticket':'DEV-1'}}];
+ const state=new Map(),terminalList=[{address:'t1',state:'live',turn:1,labels:{'engineering-ops.assignment':'v1:1:DEV-1'}}];
  const {instance:board,calls}=view({sharedState:state,terminalList});
  const {instance:rail}=view({modName:'engineering-ops-agents',sharedState:state,terminalList});
  const url='https://linear.app/example/issue/DEV-1/example-issue';
@@ -913,7 +913,7 @@ test('board lanes and agent indicators follow the same native appearance on re-r
  assert.equal(statusColor(),'#7DD3FC');
 });
 test('active completed tickets retain Done and explicit cache-missing assignments remain visible',()=>{
- const terminalList=[{address:'t1',state:'live',labels:{'engineering-ops.ticket':'DEV-1'}}];
+ const terminalList=[{address:'t1',state:'live',turn:1,labels:{'engineering-ops.assignment':'v1:1:DEV-1'}}];
  const {instance:board}=view({terminalList});
  const {instance:rail}=view({modName:'engineering-ops-agents',terminalList});
  const completed={...issue,status:'Done',statusType:'completed',completedAt:now};
@@ -937,7 +937,7 @@ test('search selects a matching narrow lane without leaving the default review p
 
 test('Attention details shows verified agent, ticket, status and related PRs; changed turn falls back',async()=>{
  const a={...list[0],status:'blocked'};
- const terminalList=[{address:a.address,state:'live',turn:3,status:'blocked',report:{state:'blocked',kind:'question'},labels:{[model.REPORTED_TICKET_LABEL]:'DEV-1'}}];
+ const terminalList=[{address:a.address,state:'live',turn:3,status:'blocked',report:{state:'blocked',kind:'question'},labels:{'engineering-ops.assignment':'v1:3:DEV-1'}}];
  const {instance:v,calls}=view({agentList:[a],terminalList});
  click(v.render(cx),'ops-inbox');
  let tree=v.render(cx);
@@ -958,7 +958,7 @@ test('Attention details shows verified agent, ticket, status and related PRs; ch
 });
 test('Attention stale or changed source disables related context and old terminal click cannot focus a replacement',async()=>{
  const a={...list[0],status:'blocked'};
- const agentList=[a],terminalList=[{address:a.address,state:'live',turn:2,status:'blocked',report:{state:'blocked',kind:'permission'},labels:{[model.REPORTED_TICKET_LABEL]:'DEV-1'}}];
+ const agentList=[a],terminalList=[{address:a.address,state:'live',turn:2,status:'blocked',report:{state:'blocked',kind:'permission'},labels:{'engineering-ops.assignment':'v1:2:DEV-1'}}];
  const {instance:v,calls}=view({agentList,terminalList});
  click(v.render(cx),'ops-inbox');
  click(v.render(cx),'attention-details-0');
@@ -1558,4 +1558,134 @@ test('Services saved desktop-only summary survives reload and shows mobile is op
  click(v.render(cx),'services-help');
  assert.match(strings(v.render(cx)),/wsl -l -q/);
  assert.deepEqual(calls,[]);
+});
+
+
+function refreshFixture(){
+ const prefix='/fabricated/data/engineering-ops/';
+ const config={version:1,linear:{team:'ENG',projects:['Project Atlas']},github:null};
+ const board={version:1,source:'linear',team:'ENG',fetchedAt:new Date().toISOString(),scope:config,projects:['Project Atlas'],issues:[{...issue,identifier:'ENG-1',project:'Project Atlas'}]};
+ const status={version:1,scope:config,phase:'idle',updatedAt:new Date().toISOString(),lastSuccessAt:board.fetchedAt,requestId:null,message:null};
+ return {prefix,board,files:new Map([[prefix+'integration-config.json',JSON.stringify(config)],[prefix+'portable-board.json',JSON.stringify(board)],[prefix+'portable-linear-status.json',JSON.stringify(status)]])};
+}
+function refreshContext(){
+ const tasks=[];
+ const context={notify(){},spawn(fn){
+   const task={cancelled:false,done:false,cancel(){this.cancelled=true;},is_done(){return this.done;}};
+   task.job=Promise.resolve(fn(context)).finally(()=>{task.done=true;});
+   tasks.push(task);return task;
+ }};
+ return {tasks,context};
+}
+for(const modName of ['engineering-ops','engineering-ops-agents']){
+ test(modName+' retries stalled local reads and ignores a late superseded result',async()=>{
+   const {prefix,board,files}=refreshFixture();
+   const {instance:v,calls}=view({localFiles:files,modName});
+   const {tasks,context}=refreshContext();
+   const get=files.get.bind(files);
+   let entered,release,held=false;
+   const waiting=new Promise(resolve=>{entered=resolve;});
+   files.get=path=>{
+     const value=get(path);
+     if(path===prefix+'portable-board.json'&&!held){
+       held=true;return new Promise(resolve=>{release=()=>resolve(value);entered();});
+     }
+     return value;
+   };
+   v.refresh(context);await waiting;
+   try{
+     v.refresh(context);
+     assert.equal(tasks.length,1,'healthy in-flight refresh must not overlap');
+     files.set(prefix+'portable-board.json',JSON.stringify({...board,issues:[{...board.issues[0],title:'New ticket title'}]}));
+     v.refreshStartedAt=Date.now()-31000;
+     if(modName==='engineering-ops')v.requestSync(context);
+     else v.refresh(context);
+     assert.equal(tasks.length,2);
+     assert.equal(tasks[0].cancelled,true);
+     await tasks[1].job;
+     assert.equal(v.loading,false);
+     assert.equal(v.snapshot.issues[0].title,'New ticket title');
+     assert.equal(v.worker.phase,'idle');
+   }finally{release();await tasks[0].job;}
+   assert.equal(v.snapshot.issues[0].title,'New ticket title');
+   assert.equal(v.loading,false);
+   assert.equal(calls.length,0,'recovery must not issue native commands');
+   const bad={notify(){},spawn(){throw new Error('Native task unavailable');}};
+   assert.doesNotThrow(()=>v.refresh(bad));
+   assert.equal(v.loading,false);
+   v.refresh(context);await tasks.at(-1).job;
+   assert.equal(v.worker.phase,'idle');
+ });
+}
+test('a stalled history read pauses saved history writes but local evidence recovers',async()=>{
+ const {prefix,board,files}=refreshFixture();
+ const {instance:v}=view({localFiles:files});
+ const {tasks,context}=refreshContext();
+ const get=files.get.bind(files);
+ let entered,release,held=false;
+ const waiting=new Promise(resolve=>{entered=resolve;});
+ files.get=path=>{
+   const value=get(path);
+   if(path===v.historyPath()&&!held){
+     held=true;return new Promise(resolve=>{release=()=>resolve(value);entered();});
+   }
+   return value;
+ };
+ v.refresh(context);await waiting;
+ try{
+   assert.equal(v.historyBusy,true);
+   v.refreshStartedAt=Date.now()-31000;
+   v.refresh(context);await tasks[1].job;
+   assert.equal(tasks[0].cancelled,true);
+   assert.equal(v.historyPausedAfterTimeout,true);
+   assert.equal(v.historyBusy,false);
+   assert.equal(v.historyReady,false);
+   assert.match(v.historyError,/paused after interrupted refresh/);
+   assert.equal(v.worker.phase,'idle');
+ }finally{release();await tasks[0].job;}
+ assert.equal(v.historyReady,false);
+ assert.equal(v.historyBusy,false);
+ assert.equal(files.has(v.historyPath()),false);
+});
+test('board releases read lock when an async task fails after launch',async()=>{
+ const {files}=refreshFixture();
+ const {instance:v}=view({localFiles:files});
+ const {tasks,context}=refreshContext();
+ const original=v.readBridgeEvidence;
+ v.readBridgeEvidence=async()=>{throw new Error('Native read failed');};
+ v.refresh(context);await tasks[0].job;
+ assert.equal(v.loading,false);
+ assert.equal(v.worker,null);
+ assert.match(v.refreshNotice,/Unable to refresh local evidence/);
+ v.readBridgeEvidence=original;
+ v.refresh(context);await tasks[1].job;
+ assert.equal(v.worker.phase,'idle');
+ assert.equal(v.refreshNotice,'');
+});
+
+test('background reports appear on both desktop views without native focus or manual tracking actions',async()=>{
+ const expiry=Math.floor(Date.now()/1000)+3600;
+ const marker='v2:codex:'+'a'.repeat(16)+':'+'b'.repeat(32)+':'+expiry;
+ const bg={address:'host/t30',state:'live',name:'background-test',status:'working',report:{app:'codex',state:'working'},
+   labels:{'engineering-ops.assignment-context':marker,'engineering-ops.assignment':marker+':DEV-1'},turn:8,
+   argv:['PRIVATE'],cwd:'/private/path',title:'PRIVATE TITLE'};
+ const terminalList=[bg];
+ const {instance:rail,calls}=view({modName:'engineering-ops-agents',agentList:list,terminalList});
+ const {instance:board,calls:boardCalls}=view({agentList:list,terminalList});
+ let tree=rail.render(cx);
+ assert.match(strings(tree),/Agents \(2\)/);
+ assert.match(strings(tree),/background-test/);assert.match(strings(tree),/Background agent/);
+ assert.match(strings(tree),/Example issue with a long title/);
+ assert.ok(!id(tree,'ops-open-agent-host/t30').props.on_click);
+ assert.ok(!id(tree,'ops-agent-detail-host/t30').props.on_click);
+ assert.ok(!id(tree,'ops-set-ticket-host/t30'));
+ assert.ok(!strings(tree).includes('PRIVATE'));
+ await rail.focus(bg.address);assert.equal(calls.length,0);
+ click(board.render(cx),'ops-toggle-review');
+ tree=board.render(cx);
+ assert.match(strings(tree),/2 working/);assert.match(strings(tree),/background-test/);
+ assert.ok(!id(tree,'focus-DEV-1-host/t30'));
+ await board.focus(bg.address);assert.equal(boardCalls.length,0);
+ terminalList.splice(0,1);
+ assert.ok(!id(rail.render(cx),'ops-agent-host/t30'));
 });

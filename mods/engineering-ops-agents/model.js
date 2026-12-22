@@ -1,5 +1,5 @@
 // Pure functions shared by the Herdr panel and tests. No network or shell access.
-export const APP_VERSION = "0.3.8";
+export const APP_VERSION = "0.3.9";
 // The light palette is scoped to our two mods; never edit Herdr's native
 // theme, terminal ANSI colors, or user settings. Dark mode stays host-native.
 export const OPS_LIGHT_THEME=Object.freeze({
@@ -55,6 +55,8 @@ export function matchAgents(agentList, paneList) {
 // and program, and never use session titles as current assignment evidence.
 export const TRACKING_KEY='engineering-ops.ticket-assignments.v1';
 export const REPORTED_TICKET_LABEL='engineering-ops.ticket';
+export const ASSIGNMENT_LABEL='engineering-ops.assignment';
+export const ASSIGNMENT_CONTEXT_LABEL='engineering-ops.assignment-context';
 export const DECISION_LABEL='engineering-ops.decision';
 const idString=v=>typeof v==='string'&&v.length>0&&v.length<=512&&!/[\x00-\x1f\x7f]/.test(v);
 const issueKey=v=>typeof v==='string'&&/^[A-Z][A-Z0-9]{1,11}-\d+$/.test(v);
@@ -100,14 +102,70 @@ export function updateTracking(state,a,ticket,now=Date.now()){
 export function liveTerminalRecords(api){
   try{const records=api?.terminals?.();return Array.isArray(records)?records:[];}catch(_){return [];}
 }
+// Native agents() describes pane-associated reports; terminals() also
+// includes background Core terminals. Merge exact, unique live reports only.
+// No argv, cwd, output, titles, or guessed agent identity is copied.
+export function includeBackgroundAgents(attached,terminals=[]){
+  if(!Array.isArray(attached))return [];
+  const list=[...attached];
+  if(!Array.isArray(terminals)||terminals.length>1000)return list;
+  const known=new Set(attached.map(a=>a?.address));
+  const counts=new Map();
+  for(const t of terminals)counts.set(t?.address,(counts.get(t?.address)||0)+1);
+  const states=new Set(['working','idle','done','blocked','error']);
+  for(const t of terminals){
+    if(!t||known.has(t.address)||counts.get(t.address)!==1||t.state!=='live'||
+        !idString(t.address)||!/^(?:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\/)?t[0-9a-z]{1,20}$/.test(t.address))continue;
+    const r=t.report, app=r?.app, status=t.status;
+    if(!idString(app)||!/^[a-z][a-z0-9-]{0,31}$/.test(app)||!states.has(status)||!states.has(r?.state)||
+        (t.agent!==undefined&&t.agent!==null&&t.agent!==app)||
+        (r.state!==status&&!( [r.state,status].every(v=>v==='idle'||v==='done'))))continue;
+    const name=idString(t.name)&&/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$/.test(t.name)?t.name:null;
+    list.push({address:t.address,pane:null,space:null,tab:null,app,status,program:{name:app==='codex'?'Codex':app==='claude-code'?'Claude Code':app},
+      focused:false,background:true,backgroundName:name});
+    known.add(t.address);
+  }
+  return list;
+}
 function liveTerminal(a,terminals){
   if(!idString(a?.address)) return null;
   const matches=terminals.filter(t=>t?.address===a?.address&&t.state==='live');
   return matches.length===1?matches[0]:null;
 }
+// The ticket label used by older agents is sticky. A new assignment report
+// v2 binds the report to the latest logical user prompt, not native tool turns.
+export function assignmentEvidence(a,terminals=[],now=Date.now()){
+  const t=liveTerminal(a,terminals);
+  if(!t) return {state:'unavailable',ticket:null};
+  const raw=t.labels?.[ASSIGNMENT_LABEL];
+  const legacy=t.labels?.[REPORTED_TICKET_LABEL];
+  const marker=t.labels?.[ASSIGNMENT_CONTEXT_LABEL];
+  if(marker!==undefined||(typeof raw==='string'&&raw.startsWith('v2:'))){
+    const pattern=/^v2:(codex|claude-code):[0-9a-f]{16}:[0-9a-f]{32}:([1-9][0-9]{9})$/;
+    const match=typeof marker==='string'&&pattern.exec(marker);
+    const report=typeof raw==='string'&&/^(v2:(?:codex|claude-code):[0-9a-f]{16}:[0-9a-f]{32}:[1-9][0-9]{9}):([A-Z][A-Z0-9]{1,11}-[0-9]{1,20}|none)$/.exec(raw);
+    const old=typeof raw==='string'&&/^v1:(?:0|[1-9][0-9]{0,15}):([A-Z][A-Z0-9]{1,11}-[0-9]+|none)$/.exec(raw);
+    const nativeApp=t.report?.app||t.status?.app||t.agent||a?.app||a?.program?.name;
+    const app=typeof nativeApp==='string'?nativeApp.toLowerCase().replace(/ /g,'-'):'';
+    const historical=report&&report[0]===raw?report[2]:old&&old[0]===raw?old[1]:null;
+    const ticket=historical==='none'?null:historical;
+    if(!match||match[0]!==marker||match[1]!==app) return {state:'invalid',ticket:null};
+    const seconds=Math.floor(now/1000), expiry=Number(match[2]);
+    if(!report||report[0]!==raw||report[1]!==marker||!Number.isFinite(seconds)||expiry<=seconds||expiry>seconds+28800+120) return {state:'stale',ticket};
+    return {state:'current',ticket};
+  }
+  if(raw!==undefined){
+    const match=typeof raw==='string'&&/^v1:(0|[1-9]\d{0,15}):([A-Z][A-Z0-9]{1,11}-\d+|none)$/.exec(raw);
+    if(!match||match[0]!==raw||!Number.isSafeInteger(Number(match[1]))) return {state:'invalid',ticket:null};
+    const ticket=match[2]==='none'?null:match[2];
+    return {state:Number.isSafeInteger(t.turn)&&Number(match[1])===t.turn?'current':'stale',ticket};
+  }
+  if((issueKey(legacy)&&legacy===legacy.trim())||legacy==='none') return {state:'legacy',ticket:legacy==='none'?null:legacy};
+  return {state:'not-reported',ticket:null};
+}
 export function reportedTicket(a,terminals=[]){
-  const raw=liveTerminal(a,terminals)?.labels?.[REPORTED_TICKET_LABEL];
-  return issueKey(raw)?{ticket:raw,source:'reported'}:raw==='none'?{ticket:null,source:'reported'}:null;
+  const evidence=assignmentEvidence(a,terminals);
+  return evidence.state==='current'?{ticket:evidence.ticket,source:'reported'}:null;
 }
 // A business decision is a sticky, agent-declared request, independent of
 // native blocked/working/idle/done state. Match the current reported ticket
@@ -115,7 +173,8 @@ export function reportedTicket(a,terminals=[]){
 // owner-only assignment, free-text label or another terminal.
 export function reportedDecision(a,terminals=[]){
   const t=liveTerminal(a,terminals);
-  const ticket=t?.labels?.[REPORTED_TICKET_LABEL];
+  const evidence=assignmentEvidence(a,terminals);
+  const ticket=['current','stale','legacy'].includes(evidence.state)?evidence.ticket??'none':null;
   const decision=t?.labels?.[DECISION_LABEL];
   if(!((issueKey(ticket)&&decision===ticket)||(ticket==='none'&&decision==='unlinked'))) return null;
   return {ticket:ticket==='none'?null:ticket,label:'Decision needed',detail:'Agent reports a pending owner decision; open the terminal to review.',tone:'review'};
@@ -154,7 +213,7 @@ export function trackedAgentRoster(agentList,snapshot,paneList,state,terminals=[
   return agentRoster(agentList,matches,snapshot?.source==='linear'?snapshot:null,paneList).map(a=>{
     const live=agentList.find(x=>x.address===a.address);
     const assignment=effectiveAssignment(live,state,terminals);
-    return {...a,assignment,canTrack:Boolean(trackingIdentity(live))&&assignment?.source!=='reported',needsYou:agentAttention(live,terminals),decision:reportedDecision(live,terminals)};
+    return {...a,assignment,assignmentEvidence:assignmentEvidence(live,terminals),canTrack:Boolean(trackingIdentity(live))&&assignment?.source!=='reported',needsYou:agentAttention(live,terminals),decision:reportedDecision(live,terminals)};
   });
 }
 export function describeTrackedContext(a,linearCurrent=false){
@@ -165,6 +224,12 @@ export function describeTrackedContext(a,linearCurrent=false){
     return {label:ref,detail:`${source} · ${linearCurrent?'':'Cached · '}${status}${a.issueTitle?' · '+a.issueTitle:''}`,tone:linearCurrent&&a.issueStatusType==='completed'?'done':'queue'};
   }
   if(a.assignment?.source==='reported') return {label:'No current ticket',detail:'Agent-reported no current ticket',tone:'backlog'};
+  const evidence=a.assignmentEvidence;
+  if(['stale','legacy','invalid'].includes(evidence?.state)) return {
+    label:'Current ticket unknown',
+    detail:evidence.ticket?`Last reported: ${evidence.ticket} · Awaiting current assignment report`:'Awaiting current assignment report',
+    tone:'backlog'
+  };
   const hints=a.conflictingKeys.length?a.conflictingKeys:a.sessionHints||[];
   return {label:'No current ticket',detail:hints.length>1?`Conflicting session hints: ${hints.join(' / ')}`:hints.length===1?`Session hint: ${hints[0]}`:a.reportedTitle?`Session: ${a.reportedTitle}`:'No assignment recorded',tone:'backlog'};
 }
@@ -189,10 +254,11 @@ export function agentRoster(agentList, matches, snapshot, paneList=[]) {
     // Use a person-chosen pane name as a stable identity. A name containing
     // ticket IDs is assignment metadata, not a durable role name.
     const explicitName=[a.pane_name,pane?.name].find(n=>typeof n==='string'&&n.trim()&&!ticketKeys(n).length);
-    const displayName=explicitName?.trim()||a.space_name||`${program} ${a.address}`;
+    const displayName=a.background?a.backgroundName||`${program} ${a.address}`:explicitName?.trim()||a.space_name||`${program} ${a.address}`;
     return {
       address:a.address,
       pane:a.pane||null,
+      background:Boolean(a.background),
       program,
       displayName,
       status:a.status,
@@ -366,12 +432,12 @@ export function attention(issues, agents, matches, linearCurrent=true, terminals
     const signal=agentAttention(a,terminals), decision=reportedDecision(a,terminals);
     if (!signal&&!decision) continue;
     const target=attentionAgentTarget(a,agents,terminals);
-    const key=target?keyForAddress.get(a.address):null;
-    const issue=linearCurrent&&target?visible.get(key):null;
+    const key=target||a.background?keyForAddress.get(a.address):null;
+    const issue=linearCurrent&&(target||a.background)?visible.get(key):null;
     const detail=[signal,decision].filter(Boolean).map(s=>`${s.label} · ${s.detail}`).join(' · ');
     items.push({kind:signal?(signal.label==='Agent error'?'error':'blocked'):'decision',rank:attentionRank(signal),
-      title:issue?`${key} · ${issue.title}`:a.pane_name||a.space_name||a.address,
-      detail:`${detail}${key&&!issue?' · '+key+' outside current project or cache':''}${target?'':' · Native identity unavailable; inspect the agent rail.'}`,
+      title:issue?`${key} · ${issue.title}`:a.backgroundName||a.pane_name||a.space_name||a.address,
+      detail:`${detail}${key&&!issue?' · '+key+' outside current project or cache':''}${target?'':a.background?' · Background agent; no attached desktop pane.':' · Native identity unavailable; inspect the agent rail.'}`,
       address:a.address,target});
   }
   for (const i of linearCurrent?issues:[]) {

@@ -252,13 +252,13 @@ test('agent blocked is a needs-you signal and not confirmed approval',()=>{
 test('explicit live labels supersede owner assignments, never trust other or dead terminals',()=>{
  const a={address:'machine/t1',pane:'p1',program:{name:'Codex'},title:'DEV-9',status:'working'};
  const state=updateTracking(parseTracking(null),a,'DEV-2');
- const t={address:a.address,state:'live',labels:{'engineering-ops.ticket':'DEV-3'}};
+ const t={address:a.address,state:'live',turn:4,labels:{'engineering-ops.assignment':'v1:4:DEV-3'}};
  assert.ok(matchTrackedAgents([a],state,[t]).has('DEV-3'));
  assert.ok(matchTrackedAgents([a],state,[{...t,address:'elsewhere/t1'}]).has('DEV-2'));
  assert.ok(matchTrackedAgents([a],state,[{...t,state:'dead'}]).has('DEV-2'));
  assert.ok(matchTrackedAgents([a],state,[t,t]).has('DEV-2'));
- assert.ok(matchTrackedAgents([a],state,[{...t,labels:{'engineering-ops.ticket':'DEV-3 DEV-4'}}]).has('DEV-2'));
- assert.equal(matchTrackedAgents([a],state,[{...t,labels:{'engineering-ops.ticket':'none'}}]).size,0);
+ assert.ok(matchTrackedAgents([a],state,[{...t,labels:{'engineering-ops.assignment':'invalid'}}]).has('DEV-2'));
+ assert.equal(matchTrackedAgents([a],state,[{...t,labels:{'engineering-ops.assignment':'v1:4:none'}}]).size,0);
 });
 test('permission, question, auth and generic blockers are distinct and clear on status change',()=>{
  const a={address:'host/t1',status:'blocked'};
@@ -287,7 +287,7 @@ test('business decisions require an explicit matching live assignment and remain
 });
 test('a decision is actionable without Linear or GitHub and never double-counts a native blocker',()=>{
  const a={address:'t1',status:'idle'};
- const t={address:a.address,state:'live',status:'idle',labels:{[REPORTED_TICKET_LABEL]:'DEV-1',[DECISION_LABEL]:'DEV-1'}};
+ const t={address:a.address,state:'live',turn:1,status:'idle',labels:{'engineering-ops.assignment':'v1:1:DEV-1',[DECISION_LABEL]:'DEV-1'}};
  const issues=[issue('DEV-1','In Progress','started')], matches=matchTrackedAgents([a],parseTracking(null),[t]);
  const group=attentionGroups(issues,[a],matches,true,[],false,[t]);
  assert.equal(group.actionable.length,1);
@@ -300,7 +300,7 @@ test('a decision is actionable without Linear or GitHub and never double-counts 
  assert.equal(both.actionable.length,1);
  assert.equal(both.actionable[0].kind,'blocked');
  assert.match(both.actionable[0].detail,/Approval requested.*Decision needed/);
- assert.equal(attentionGroups(issues,[a],matches,true,[],false,[{...t,labels:{[REPORTED_TICKET_LABEL]:'DEV-1'}}]).actionable.length,0);
+ assert.equal(attentionGroups(issues,[a],matches,true,[],false,[{...t,labels:{'engineering-ops.assignment':'v1:1:DEV-1'}}]).actionable.length,0);
 });
 
 import { syncHealth } from '../mods/engineering-ops/model.js';
@@ -555,7 +555,7 @@ test('Attention target is unique and bound to native identity and current turn, 
 
 test('Agent attention detail links only explicit current scoped project/ticket and open PRs',()=>{
  const a={address:'t1',pane:'p1',program:{name:'Codex'},status:'blocked',title:'DEV-3 unrelated old task'};
- const term={address:a.address,state:'live',turn:8,status:'blocked',report:{state:'blocked',kind:'question'},labels:{[REPORTED_TICKET_LABEL]:'DEV-1'}};
+ const term={address:a.address,state:'live',turn:8,status:'blocked',report:{state:'blocked',kind:'question'},labels:{'engineering-ops.assignment':'v1:8:DEV-1'}};
  const list=[a],terms=[term],target=attentionAgentTarget(a,list,terms);
  const i=issue('DEV-1','In Progress','started',{project:'Project Nimbus',title:'Fictional feature'});
  const s=snapshot([i]);const empty=parseTracking(null);
@@ -773,4 +773,73 @@ test('folder picker normalizes only selected WSL distro, standard drive mounts o
  assert.throws(()=>m.serviceCheckoutFromPicker('wsl','Ubuntu-24.04','\\\\wsl.localhost\\Other\\home\\example\\desktop'));
  assert.throws(()=>m.serviceCheckoutFromPicker('wsl','Ubuntu-24.04','\\\\fileserver\\share\\desktop'));
  assert.throws(()=>m.serviceCheckoutFromPicker('wsl','Ubuntu-24.04','C:\\code\\..\\bad'));
+});
+
+test('current-turn report switches ticket and title, and old labels remain historical',()=>{
+ const a={address:'host/t1',pane:'p1',program:{name:'Codex'},status:'working'};
+ const state=parseTracking(null);
+ const t={address:a.address,state:'live',turn:2,labels:{'engineering-ops.ticket':'DEV-1','engineering-ops.assignment':'v1:2:DEV-2'}};
+ const snap=snapshot([issue('DEV-1','Done','completed',{title:'Old task'}),issue('DEV-2','In Progress','started',{title:'New task'})]);
+ const row=(term, snapArg=snap)=>trackedAgentRoster([a],snapArg,[],state,[term])[0];
+ assert.equal(row(t).ticket,'DEV-2');
+ assert.match(describeTrackedContext(row(t),true).detail,/New task/);
+ assert.match(describeTrackedContext(row(t,snapshot([issue('DEV-2','In Progress','started',{title:'Renamed task'})])),true).detail,/Renamed task/);
+ assert.equal(row({...t,turn:3}).ticket,null);
+ assert.match(describeTrackedContext(row({...t,turn:3}),true).detail,/Last reported: DEV-2/);
+ assert.equal(row({...t,labels:{'engineering-ops.ticket':'DEV-1'}}).ticket,null);
+ assert.equal(row({...t,labels:{'engineering-ops.assignment':'v1:2:none'}}).ticket,null);
+ assert.equal(row({...t,labels:{'engineering-ops.assignment':'v1:02:DEV-2'}}).ticket,null);
+ assert.equal(row({...t,labels:{'engineering-ops.assignment':'v1:2:DEV-2\n'}}).ticket,null);
+ assert.equal(row({...t,turn:3,labels:{'engineering-ops.assignment':'v1:3:DEV-1'}}).ticket,'DEV-1');
+});
+
+test('logical prompt marker preserves ticket and title across approvals and switches on new prompt',()=>{
+ const a={address:'host/t2z',pane:'p1',program:{name:'Codex'},status:'working'};
+ const expiry=Math.floor(Date.now()/1000)+3600;
+ const c='v2:codex:'+ 'a'.repeat(16)+':'+ 'b'.repeat(32)+':'+expiry;
+ const n='v2:codex:'+ 'a'.repeat(16)+':'+ 'c'.repeat(32)+':'+expiry;
+ const labels={'engineering-ops.assignment-context':c,'engineering-ops.assignment':c+':DEV-2'};
+ const t={address:a.address,state:'live',turn:4,labels};
+ const snap=snapshot([issue('DEV-1','Done','completed',{title:'Old task'}),issue('DEV-2','In Progress','started',{title:'New task'})]);
+ const row=term=>trackedAgentRoster([a],snap,[],parseTracking(null),[term])[0];
+ for(const turn of [4,8,99]) {
+   assert.equal(row({...t,turn}).ticket,'DEV-2');
+   assert.match(describeTrackedContext(row({...t,turn}),true).detail,/New task/);
+ }
+ assert.equal(row({...t,labels:{...labels,'engineering-ops.assignment-context':n}}).ticket,null);
+ assert.equal(row({...t,labels:{...labels,'engineering-ops.assignment-context':n,'engineering-ops.assignment':n+':DEV-1'}}).ticket,'DEV-1');
+ assert.equal(row({...t,labels:{...labels,'engineering-ops.assignment':c+':none'}}).ticket,null);
+ assert.equal(row({...t,report:{app:'claude-code'}}).ticket,null);
+ assert.equal(row({...t,labels:{'engineering-ops.assignment':c+':DEV-2'}}).ticket,null);
+ assert.equal(row({...t,labels:{...labels,'engineering-ops.assignment':'v1:4:DEV-2'}}).ticket,null);
+ const expired=c.replace(String(expiry),String(Math.floor(Date.now()/1000)-1));
+ assert.equal(row({...t,labels:{'engineering-ops.assignment-context':expired,'engineering-ops.assignment':expired+':DEV-2'}}).ticket,null);
+});
+
+test('background Core agents are exact live native reports without pane identity',async()=>{
+ const {includeBackgroundAgents,assignmentEvidence,attentionGroups}=await import('../mods/engineering-ops/model.js');
+ const expiry=Math.floor(Date.now()/1000)+3600;
+ const marker='v2:codex:'+'a'.repeat(16)+':'+'b'.repeat(32)+':'+expiry;
+ const attached={address:'host/t1',pane:'p1',program:{name:'Codex'},status:'working'};
+ const bg={address:'host/t30',state:'live',name:'background-test',status:'working',report:{app:'codex',state:'working'},
+   labels:{'engineering-ops.assignment-context':marker,'engineering-ops.assignment':marker+':DEV-2'},turn:8,
+   argv:['PRIVATE'],cwd:'/private/path',title:'PRIVATE TITLE'};
+ const valid=includeBackgroundAgents([attached],[bg]);
+ assert.equal(valid.length,2);assert.equal(valid[1].background,true);assert.equal(valid[1].pane,null);
+ assert.equal(valid[1].backgroundName,'background-test');assert.equal(trackingIdentity(valid[1]),null);
+ assert.ok(!JSON.stringify(valid).includes('PRIVATE'));assert.ok(!JSON.stringify(valid).includes('/private/path'));
+ const snap=snapshot([issue('DEV-2','In Progress','started',{title:'Current task title'})]);
+ const roster=trackedAgentRoster(valid,snap,[],parseTracking(null),[bg]);
+ assert.equal(roster[1].ticket,'DEV-2');assert.equal(roster[1].issueTitle,'Current task title');
+ assert.equal(roster[1].canTrack,false);assert.equal(roster[1].background,true);
+ assert.equal(includeBackgroundAgents([attached],[{...bg,address:attached.address}]).length,1);
+ for(const r of [{...bg,state:'finished'},{...bg,status:'working',report:{app:'codex',state:'blocked'}},
+    {...bg,report:null},{...bg,address:'host/t30\n'},{...bg,agent:'claude-code'},{...bg,report:{app:'codex\n',state:'working'}}])
+   assert.equal(includeBackgroundAgents([attached],[r]).length,1);
+ assert.equal(includeBackgroundAgents([attached],[bg,bg]).length,1);
+ const blocked={...bg,status:'blocked',report:{app:'codex',state:'blocked',kind:'permission'}};
+ const all=includeBackgroundAgents([attached],[blocked]);
+ const groups=attentionGroups(snap.issues,all,matchTrackedAgents(all,parseTracking(null),[blocked]),true,[],false,[blocked]);
+ const request=groups.actionable.find(x=>x.address===bg.address);
+ assert.equal(request.target,null);assert.match(request.detail,/Background agent/);
 });

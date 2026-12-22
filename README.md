@@ -8,15 +8,16 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 
 ![Engineering Ops v0.3.8 with fictional board, terminal and agent sidebar](docs/images/demo-workspace-v038.png)
 
-*The v0.3.8 workspace illustration uses fictional projects, tickets, PRs, agent labels and terminal content. It is not a live screenshot or native acceptance evidence. The supporting Activity, Digest, Projects and Help illustrations below show the earlier v0.3.6 design.*
+*The v0.3.8 workspace illustration uses fictional projects, tickets, PRs, agent labels and terminal content. It is not a live screenshot or native acceptance evidence. The supporting Activity, Digest, Projects and Help illustrations below show the earlier v0.3.6 design. Images do not show the new v0.3.9 reporting behavior.*
 
-**v0.3.8 (beta)** · Source-available · Read-only integrations
+**v0.3.9 (beta)** · Source-available · Read-only integrations
 
 ## What it does
 
 - Choose one Linear team and up to 20 projects. Filter a Kanban board by project, with Backlog and In Review hidden by default.
 - Optionally map one GitHub repository to a selected project and view pull requests, check status and review signals.
-- Switch between existing Herdr Spaces and live agent reports in a vertical sidebar, including retained shell-only Spaces. See current ticket assignments, permission requests and owner decisions.
+- Switch between existing Herdr Spaces and live agent reports in a vertical sidebar, including retained shell-only Spaces and read-only background agent reports. See current ticket assignments, permission requests and owner decisions.
+- Enable reviewed, opt-in [Codex and Claude Code assignment reporting](docs/CURRENT_TICKET_REPORTING.md) using explicit first-line declarations. Old or unconfirmed reports are not treated as current assignments.
 - Keep terminal sessions in view. Resize the board and terminal panes using the native layout controls.
 - Inspect Herdr Core inventory, Linear and GitHub worker/cache health, and optional manually checked Android bridge evidence in one Health view.
 - Use Services to review a visible foreground service console on Linux/WSL, with explicit start, stop and status actions. No automatic startup or agent launches.
@@ -70,7 +71,7 @@ You need Herdr desktop (not the TUI), its core runtime and Python 3.10+. Node.js
 
 Read [integration setup](docs/CONNECT.md) before using a token. The provider scripts run visibly in a terminal, prompt for credentials locally, and retain only scoped metadata in the app home. They support manual snapshots and foreground polling. The desktop mod reads those files.
 
-**Compatibility:** Windows Herdr desktop with WSL foreground workers is the tested native pilot environment. The v0.3.8 development pilot passed native mod checks, workspace recovery (owner-confirmed), wide light-mode Health, Board, Activity and Services checks, and an explicit local Android bridge observation with expiry while the phone remained connected. Native Linux and macOS desktop behavior has not been verified. Both v0.3.8 version-named mods passed the native check command in an isolated profile from a normal Windows PowerShell session. No automatic startup is included.
+**Compatibility:** Windows Herdr desktop with WSL foreground workers is the tested native pilot environment. The v0.3.8 development pilot passed native mod checks, workspace recovery (owner-confirmed), wide light-mode Health, Board, Activity and Services checks, and an explicit local Android bridge observation with expiry while the phone remained connected. The v0.3.9 development pilot also passed isolated native mod checks, a side-by-side layout switch, explicit Codex and Claude assignment changes, background agent visibility and coordinated Android reporting. Native Linux and macOS desktop behavior has not been verified. Both v0.3.8 version-named mods passed the native check command in an isolated profile from a normal Windows PowerShell session. No automatic startup is included.
 
 ## Ticket navigation
 
@@ -98,6 +99,7 @@ Open **Digest** or **Projects** to switch between Today and Last 7 days. Counts 
 - [Integration Health](docs/INTEGRATION_HEALTH.md)
 - [Configuration and architecture](docs/INTEGRATION_CONFIG.md)
 - [Agent reporting](docs/AGENTS.md)
+- [Optional automatic assignment reporting and compatibility](docs/CURRENT_TICKET_REPORTING.md)
 - [Attention Center](docs/ATTENTION.md)
 - [Activity history and privacy](docs/ACTIVITY.md)
 - [Digest and project dashboard](docs/REPORTING.md)

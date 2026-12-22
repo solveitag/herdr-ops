@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.3.9 (beta)
+
+- Opt-in explicit assignment headers for Codex and Claude Code report the current ticket in the local Core terminal. Ticket and scoped Linear title update together.
+- Prompt-bound reports remain current across native tool turns; stale or legacy reports are historical, not current. An explicit none clears the assignment.
+- Observe exact unique live background agents without attached panes in the rail and ticket coverage. Background agents are read-only in the desktop mod.
+- The corresponding Android release is v0.1.16; update its bridge as well as the APK.
+- Keep the existing side-by-side install path and older fictional preview. The development pilot validated both CLIs in disposable sessions and both app displays; manually typing the first-line header avoids Claude multiline-paste wrapping.
+
 ## 0.3.8 (beta)
 
 Consolidates the workspace recovery and integration health improvements since v0.3.6.
