@@ -48,8 +48,8 @@ python3 scripts/portable_linear.py --home /path/to/app-home watch
 python3 scripts/portable_github.py --home /path/to/app-home watch
 ```
 
-Default provider intervals are 120 and 180 seconds respectively. The board and agent sidebar reread local snapshots every 10 seconds. Keep the terminals open. Stop using Ctrl+C. The UI's **Reload** asks an online worker to refresh; **Refresh view** rereads the local cache when no worker is online. Changing integration preferences stops the old scope's polling; restart it explicitly for the new selection. There is no service or automatic startup.
+Default provider intervals are 120 and 180 seconds respectively. The board and agent sidebar reread local snapshots every 10 seconds. Keep the terminals open. Stop using Ctrl+C. The UI's **Reload** asks an online worker to refresh; **Refresh view** rereads the local cache when no worker is online. Changing integration preferences stops the old scope's polling; restart it explicitly for the new selection. There is no automatic startup. As an alternative to separate watchers, the reviewed Linux/WSL foreground [Services console](SERVICES.md) can own the configured workers together.
 
 Use `py` rather than `python3` in Windows PowerShell. The credential remains in the worker process memory while running. Local snapshots contain real ticket titles, PR metadata and selected scope; protect your app home and never commit or attach those snapshots.
 
-The v0.3.6 desktop mod adds an offline Help guide, reports and opt-in local activity history. Provider worker commands and intervals are unchanged. Retained observations are separate from snapshot caches; see [activity and privacy](ACTIVITY.md).
+Offline Help, reports and opt-in local activity history remain available. Provider worker commands and intervals are unchanged. The [Health view](INTEGRATION_HEALTH.md) reads local evidence and never requests a provider sync or restart. Retained observations are separate from snapshot caches; see [activity and privacy](ACTIVITY.md).

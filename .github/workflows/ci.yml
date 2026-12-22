@@ -31,7 +31,7 @@ jobs:
           python3 -m json.tool mods/engineering-ops/mod.json > /dev/null
           python3 -m json.tool mods/engineering-ops-agents/mod.json > /dev/null
       - name: Compile Python entrypoints
-        run: python3 -m py_compile scripts/install.py scripts/sync_linear.py scripts/sync_github.py scripts/integration_config.py scripts/portable_linear.py scripts/portable_github.py scripts/portable_poll.py
+        run: python3 -m py_compile scripts/install.py scripts/sync_linear.py scripts/sync_github.py scripts/integration_config.py scripts/portable_linear.py scripts/portable_github.py scripts/portable_poll.py scripts/services.py scripts/recovery_plan.py
   windows-checks:
     runs-on: windows-latest
     timeout-minutes: 5

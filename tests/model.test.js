@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { laneFor, ticketKeys, associateAgent, matchAgents, agentRoster, filterIssues, parseSnapshot, freshness, attention, attentionGroups, parseWorkerStatus, workerOnline } from '../mods/engineering-ops/model.js';
+import { engineeringTheme, OPS_LIGHT_THEME } from '../mods/engineering-ops/model.js';
+test('light mod palette meets text and control contrast targets without mutating the native theme',()=>{
+ const native={chrome:'#000000',surface:'#111111',custom:'#123456'};
+ assert.equal(engineeringTheme(native,true),native);
+ assert.equal(engineeringTheme(native,undefined),native);
+ const light=engineeringTheme(native,false);
+ assert.equal(light.custom,native.custom);assert.equal(native.surface,'#111111');
+ const luminance=hex=>hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4).reduce((sum,v,i)=>sum+v*[0.2126,0.7152,0.0722][i],0);
+ const contrast=(a,b)=>{const values=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (values[0]+0.05)/(values[1]+0.05);};
+ for(const bg of ['chrome','surface','raised']){
+  for(const fg of ['foreground','muted','dim','accent','blocked','idle'])assert.ok(contrast(OPS_LIGHT_THEME[fg],OPS_LIGHT_THEME[bg])>=4.5,`${fg} on ${bg}`);
+  assert.ok(contrast(light.border,light[bg])>=3,`border on ${bg}`);
+ }
+});
 const now=Date.parse('2026-12-15T21:00:00Z');
 const issue=(identifier,status,statusType,extra={})=>({identifier,title:identifier,priority:2,updatedAt:new Date(now).toISOString(),completedAt:null,status,statusType,project:'Project Nimbus',...extra});
 const snapshot=(issues,extra={})=>({version:1,source:'linear',projects:['Project Nimbus','Project Harbor'],fetchedAt:new Date(now).toISOString(),issues,...extra});
@@ -290,6 +304,56 @@ test('a decision is actionable without Linear or GitHub and never double-counts 
 });
 
 import { syncHealth } from '../mods/engineering-ops/model.js';
+import { nativeCoreHealth, providerHealthState, bridgeHealth, readBridgeObservation, reducedIntegrationHealth, BRIDGE_HEALTH_TTL } from '../mods/engineering-ops/model.js';
+
+test('native Core health distinguishes ready, partial, unavailable and empty reports without exposing identities',()=>{
+ const machines=[{name:null,layout:'ready'},{name:'fabricated-private-host',layout:'ready'}];
+ const spaces=[{id:'fabricated-private-space',machine:null},{id:'example-space',machine:machines[1].name}];
+ const ready=nativeCoreHealth({machines,spaces,agents:[],now});
+ assert.equal(ready.state,'current');assert.equal(ready.label,'Layout ready');
+ assert.deepEqual(ready.facts.slice(0,3),[['Machines ready','2 / 2'],['Spaces reported','2'],['Agent reports','0']]);
+ assert.doesNotMatch(JSON.stringify(ready),/fabricated-private/);
+ const partial=nativeCoreHealth({machines:[machines[0],{...machines[1],layout:'unavailable'}],spaces,agents:[],now});
+ assert.equal(partial.state,'partial');assert.match(partial.detail,/incomplete/);
+ for(const invalid of [{machines:null,spaces,agents:[]},{machines,spaces:[...spaces,spaces[0]],agents:[]},{machines:[],spaces:[],agents:[]}]){
+   const h=nativeCoreHealth({...invalid,now});assert.equal(h.state,'unavailable');assert.equal(h.facts[1][1],'Unknown');
+ }
+ assert.equal(nativeCoreHealth({machines:[machines[0]],spaces,agents:[],now}).state,'partial');
+});
+
+test('provider state retains cached data independently of worker status and omits detail in reduced contract',()=>{
+ const worker={phase:'idle',updatedAt:new Date(now).toISOString(),lastSuccessAt:new Date(now).toISOString()};
+ const recent=snapshot([]);
+ const current=syncHealth('Linear',{snapshot:recent,worker,now});
+ const cached=syncHealth('Linear',{snapshot:recent,worker:{...worker,phase:'error',message:'fabricated-private-string'},now});
+ const demo=syncHealth('Linear',{snapshot:{...recent,source:'demo'},worker,now});
+ assert.equal(providerHealthState(current),'current');assert.equal(providerHealthState(cached),'cached');
+ assert.equal(providerHealthState(demo),'demo');assert.equal(providerHealthState(syncHealth('Linear',{now})),'unavailable');
+ assert.deepEqual(reducedIntegrationHealth([current,cached,demo,bridgeHealth({setup:'configured'})]),[
+   {source:'Linear',state:'current'},{source:'Linear',state:'cached'},{source:'Linear',state:'demo'},{source:'Android bridge',state:'unknown'}]);
+});
+
+test('manual bridge receipt must match exact request and stay fresh; phone remains unverified',()=>{
+ const receipt={version:1,requestId:'example-123',observedAt:new Date(now).toISOString(),listener:true,process:false};
+ const observation=readBridgeObservation(JSON.stringify(receipt),receipt.requestId);
+ assert.equal(readBridgeObservation(JSON.stringify(receipt),'other-request'),null);
+ assert.throws(()=>readBridgeObservation(JSON.stringify({...receipt,extra:'private'}),receipt.requestId));
+ assert.throws(()=>readBridgeObservation(JSON.stringify({...receipt,listener:'yes'}),receipt.requestId));
+ assert.throws(()=>readBridgeObservation('x'.repeat(1025),receipt.requestId));
+ const h=(overrides={})=>bridgeHealth({setup:'configured',observation,requestedAt:now,now,...overrides});
+ assert.equal(h().label,'Listener observed');assert.equal(h().state,'observed');
+ assert.deepEqual(h().facts.find(x=>x[0]==='Phone connection'),['Phone connection','Not verified by desktop']);
+ assert.doesNotMatch(JSON.stringify(h()),/example-123/);
+ assert.equal(h({now:now+BRIDGE_HEALTH_TTL+1}).label,'Observation expired');
+ assert.equal(h({requestedAt:now+2000}).label,'Invalid observation');
+ assert.equal(h({observation:{...observation,observedAt:new Date(now+11000).toISOString()}}).label,'Invalid observation');
+ assert.equal(h({observation:{...observation,listener:null}}).label,'Listener check unavailable');
+ assert.equal(h({observation:{...observation,listener:false}}).label,'No listener observed');
+ assert.equal(h({observation:null}).label,'Check pending');
+ assert.equal(h({setup:'optional'}).label,'Optional / not checked');
+ assert.equal(h({setup:'unknown'}).state,'unavailable');
+ assert.equal(h({readError:true}).label,'Check unavailable');
+});
 test('sync health separates heartbeat, last success, cache age and record count',()=>{
  const stamp=new Date(now).toISOString(), worker={phase:'idle',updatedAt:stamp,lastSuccessAt:stamp};
  const cache=snapshot([]);
@@ -676,4 +740,37 @@ test('engineering report isolates mapped projects, provider dates, live counts a
  assert.equal(offline.summary.completed,null);assert.equal(offline.summary.working,null);assert.equal(offline.summary.failed,null);assert.equal(offline.observed,1);
  assert.equal(engineeringReport({...args,board:{...board,issues:[issue('DEV-7','Done','completed')]}}).summary.completed,null);
  assert.equal(engineeringReport({...args,board:{...board,scope:null}}).summary.completed,null);
+});
+
+test('service setup is local, strict and constructs only a fixed service command',async()=>{
+ const m=await import('../mods/engineering-ops/model.js');
+ const profile={version:1,mode:'wsl',desktopRepo:'/home/example/desktop',distro:'Ubuntu-24.04',user:'operator',bridgeRepo:'/home/example/mobile',approvals:true,terminalView:true,activityEvents:true};
+ const home='C:\\Users\\Example Person\\.config\\herdr-app';
+ assert.deepEqual(m.readServiceProfile(JSON.stringify(profile)),profile);
+ assert.deepEqual(m.serviceConsoleArgs(profile,home,'start'),['wsl.exe','-d','Ubuntu-24.04','-u','operator','--cd','/home/example/desktop','--','/usr/bin/python3','/home/example/desktop/scripts/services.py','--home','/mnt/c/Users/Example Person/.config/herdr-app','--hold-console','--bridge-repo','/home/example/mobile','--bridge-windows-core','--bridge-approvals','--bridge-terminal-view','--bridge-activity-events','start']);
+ const stop=m.serviceConsoleArgs(profile,home,'stop');
+ assert.ok(!stop.some(v=>v.startsWith('--bridge')));
+ assert.equal(stop.at(-1),'stop');
+ assert.equal(m.readServiceProfile('{"version":1,"enabled":false}'),null);
+ for(const bad of [
+   {...profile,command:'sh'}, {...profile,token:'fictional'}, {...profile,user:'root'},
+   {...profile,distro:'--help'}, {...profile,desktopRepo:'/home/example/../bad'},
+   {...profile,desktopRepo:'/home/example/$(evil)'}, {...profile,desktopRepo:'/home/example/a;evil'},
+   {...profile,bridgeRepo:''}, {...profile,user:'operator\nother'}
+ ])assert.throws(()=>m.serviceProfile(bad));
+ assert.throws(()=>m.serviceConsoleArgs(profile,'/linux/home','start'));
+ assert.throws(()=>m.serviceConsoleArgs(profile,home,'execute'));
+ const desktop={...profile,mode:'linux',distro:'',user:'',bridgeRepo:'',approvals:false,terminalView:false,activityEvents:false};
+ assert.deepEqual(m.serviceConsoleArgs(desktop,'/home/example/.config/herdr-app','start'),['/usr/bin/python3','/home/example/desktop/scripts/services.py','--home','/home/example/.config/herdr-app','--hold-console','start']);
+});
+
+test('folder picker normalizes only selected WSL distro, standard drive mounts or local Linux paths',async()=>{
+ const m=await import('../mods/engineering-ops/model.js');
+ assert.equal(m.serviceCheckoutFromPicker('wsl','Ubuntu-24.04','\\\\wsl.localhost\\Ubuntu-24.04\\home\\example\\desktop'),'/home/example/desktop');
+ assert.equal(m.serviceCheckoutFromPicker('wsl','Ubuntu-24.04','\\\\wsl$\\Ubuntu-24.04\\home\\example\\mobile'),'/home/example/mobile');
+ assert.equal(m.serviceCheckoutFromPicker('wsl','Ubuntu-24.04','D:\\Code\\Example Project'),'/mnt/d/Code/Example Project');
+ assert.equal(m.serviceCheckoutFromPicker('linux','','/home/example/desktop'),'/home/example/desktop');
+ assert.throws(()=>m.serviceCheckoutFromPicker('wsl','Ubuntu-24.04','\\\\wsl.localhost\\Other\\home\\example\\desktop'));
+ assert.throws(()=>m.serviceCheckoutFromPicker('wsl','Ubuntu-24.04','\\\\fileserver\\share\\desktop'));
+ assert.throws(()=>m.serviceCheckoutFromPicker('wsl','Ubuntu-24.04','C:\\code\\..\\bad'));
 });

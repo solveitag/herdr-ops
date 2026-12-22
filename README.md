@@ -6,19 +6,20 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 
 **Android companion:** [Engineering Ops for Herdr, Android](https://github.com/solveitag/herdr-ops-android). Monitor the same scoped engineering work securely on your phone.
 
-![Full Engineering Ops workspace with fictional board, terminal and agent sidebar](docs/images/demo-workspace.webp)
+![Engineering Ops v0.3.8 with fictional board, terminal and agent sidebar](docs/images/demo-workspace-v038.png)
 
-*Updated v0.3.6 full-window illustration. Projects, tickets, PRs, agent labels and terminal content are fictional; the images below are UI illustrations, not live screenshots or native acceptance evidence.*
+*The v0.3.8 workspace illustration uses fictional projects, tickets, PRs, agent labels and terminal content. It is not a live screenshot or native acceptance evidence. The supporting Activity, Digest, Projects and Help illustrations below show the earlier v0.3.6 design.*
 
-**v0.3.6 (beta)** · Source-available · Read-only integrations
+**v0.3.8 (beta)** · Source-available · Read-only integrations
 
 ## What it does
 
 - Choose one Linear team and up to 20 projects. Filter a Kanban board by project, with Backlog and In Review hidden by default.
 - Optionally map one GitHub repository to a selected project and view pull requests, check status and review signals.
-- Switch between live Herdr agents in a vertical sidebar. See current ticket assignments, permission requests and owner decisions.
+- Switch between existing Herdr Spaces and live agent reports in a vertical sidebar, including retained shell-only Spaces. See current ticket assignments, permission requests and owner decisions.
 - Keep terminal sessions in view. Resize the board and terminal panes using the native layout controls.
-- Inspect local sync health and distinguish current, cached, unavailable and fictional information.
+- Inspect Herdr Core inventory, Linear and GitHub worker/cache health, and optional manually checked Android bridge evidence in one Health view.
+- Use Services to review a visible foreground service console on Linux/WSL, with explicit start, stop and status actions. No automatic startup or agent launches.
 - Use Attention to review live requests, blockers and PR review signals, then open the actual native terminal.
 - Follow observed changes in Activity, with optional local history (off by default).
 - Use Digest and Projects for dated delivery totals and current ticket flow.
@@ -33,6 +34,10 @@ Engineering Ops does not write to Linear or GitHub, grant approvals, launch agen
 | [![Illustrative timeline](docs/images/demo-activity.webp)](docs/images/demo-activity.webp) | [![Illustrative delivery and attention metrics](docs/images/demo-digest.webp)](docs/images/demo-digest.webp) |
 | **Project dashboard** | **Searchable Help and About** |
 | [![Illustrative project ticket flow](docs/images/demo-projects.webp)](docs/images/demo-projects.webp) | [![Illustrative Help center](docs/images/demo-help.webp)](docs/images/demo-help.webp) |
+
+**Integration Health (v0.3.8)**
+
+[![Fictional Integration Health overview](docs/images/demo-health.png)](docs/images/demo-health.png)
 
 Click an image to see the full-size illustration.
 
@@ -65,7 +70,7 @@ You need Herdr desktop (not the TUI), its core runtime and Python 3.10+. Node.js
 
 Read [integration setup](docs/CONNECT.md) before using a token. The provider scripts run visibly in a terminal, prompt for credentials locally, and retain only scoped metadata in the app home. They support manual snapshots and foreground polling. The desktop mod reads those files.
 
-**Compatibility:** the demo and native mod checks have been exercised on Herdr desktop for Windows, including version 0.1.21. Live Linear and GitHub synchronization, project selection, PR history, automatic UI refresh and manual Reload have been exercised on Windows with foreground workers in WSL. Automated tests cover JavaScript and Python; CI runs on Linux and Windows. The v0.3.6 development candidate passed both interactive native Windows mod checks; the pilot rendered Board, Activity with saved history, Digest, Projects, and searchable Help across the development candidates. The final public export changes the version and adds a desktop-only availability notice in Help. Automated tests and native pilot screenshots are not a production assurance. Native Linux and macOS desktop behavior has not yet been verified. No automatic startup is included.
+**Compatibility:** Windows Herdr desktop with WSL foreground workers is the tested native pilot environment. The v0.3.8 development pilot passed native mod checks, workspace recovery (owner-confirmed), wide light-mode Health, Board, Activity and Services checks, and an explicit local Android bridge observation with expiry while the phone remained connected. Native Linux and macOS desktop behavior has not been verified. Both v0.3.8 version-named mods passed the native check command in an isolated profile from a normal Windows PowerShell session. No automatic startup is included.
 
 ## Ticket navigation
 
@@ -73,7 +78,7 @@ Use the outlined Search field to filter tickets and agents by ticket ID, title, 
 
 Click a linked ticket ID to open the original Linear issue in your browser. Links require a provider URL from a fresh sync using the updated worker; demo records and uncached tickets do not have links. Active assignments outside the displayed columns appear above the board, without altering the ticket's status or provider scope.
 
-Choose **Settings**, then the native Herdr **Look** options to select a light or dark appearance. The board and agent sidebar follow Herdr's selected appearance and theme, including the semantic lane and status colors. Terminal programs can have their own color settings.
+Choose **Settings**, then the native Herdr **Look** options to select a light or dark appearance. The board and agent sidebar follow Herdr's selected dark/light appearance. Light mode uses a higher-contrast Engineering Ops palette; dark mode follows the native theme. Herdr and terminal program colors outside the mods remain unchanged.
 
 ## Activity, reports and Help
 
@@ -81,7 +86,7 @@ Open **Activity** for observed agent, Linear and GitHub changes. By default, onl
 
 Open **Digest** or **Projects** to switch between Today and Last 7 days. Counts represent available, scoped snapshots rather than a complete delivery audit. See [reporting](docs/REPORTING.md).
 
-**Help**, at the top right, includes searchable offline docs and generic command examples. The [Android companion and mobile bridge](https://github.com/solveitag/herdr-ops-android) are separate from this desktop release. For public desktop v0.3.6 use the supervised standalone bridge alongside the existing provider workers; the optional combined service console requires a newer desktop version.
+**Help**, at the top right, includes searchable offline docs, manual workspace recovery guidance and generic command examples. The [Android companion and mobile bridge](https://github.com/solveitag/herdr-ops-android) are separate projects. Keep the supervised standalone bridge if already configured, or use the optional reviewed combined service console on Linux/WSL. Do not run both startup methods. Desktop-only use needs no mobile checkout.
 
 ## Documentation
 
@@ -89,6 +94,8 @@ Open **Digest** or **Projects** to switch between Today and Last 7 days. Counts 
 
 - [Installation, validation and removal](docs/INSTALL.md)
 - [Integration setup](docs/CONNECT.md)
+- [Services and workspace recovery](docs/SERVICES.md)
+- [Integration Health](docs/INTEGRATION_HEALTH.md)
 - [Configuration and architecture](docs/INTEGRATION_CONFIG.md)
 - [Agent reporting](docs/AGENTS.md)
 - [Attention Center](docs/ATTENTION.md)

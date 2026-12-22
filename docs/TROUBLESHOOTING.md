@@ -7,7 +7,9 @@
 | Awaiting snapshot | Run the selected provider's one-shot command with the exact configured home. |
 | GitHub not configured | Discover the intended repository and map it to one selected Linear project. |
 | CI unknown or cached | Verify current results in GitHub. Manual snapshots do not establish live check status. |
-| Stale / offline status | Click the source indicator to see Sync health. Confirm the visible foreground process is still running, the scope matches, and the local timestamp is current. |
+| Stale / offline status | Click the source indicator or Health. Check worker heartbeat and cache status separately; confirm the visible foreground process is still running and the scope matches. |
+| Android bridge observation expired | The local diagnostic observation expires after two minutes. Request another only if useful; check authenticated phone connectivity on the phone. Do not restart a working bridge just because evidence expired. |
+| Space present with no agent report | Inspect the exact retained Space and native terminal. A shell or scrollback does not prove an agent is running. See [workspace recovery](SERVICES.md). |
 | Scope changed | Reopen Integrations, review the saved selection, and regenerate both scoped snapshots. Start polling again only after checking the new scope. |
 | Native check fails or says headless | Verify the installed desktop app and declarations, then use the interactive desktop shell. Stop on incompatibility. |
 | Installer refuses a file | It will not overwrite a different file. Review, back up and validate any update separately. |
