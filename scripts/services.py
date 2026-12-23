@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import signal
+import shlex
+import shutil
 import socket
 import re
 import secrets
@@ -27,6 +29,9 @@ from integration_config import ConfigError
 LOCKS = {"linear": "portable-worker", "github": "portable-github-worker"}
 INTERVALS = {"linear": 120, "github": 180}
 BRIDGE_HEALTH_FILE = "bridge-health.json"
+RECOVERY_INITIAL = 2
+RECOVERY_MAX = 60
+RECOVERY_STABLE = 60
 
 
 class PreflightError(ValueError):
@@ -334,22 +339,23 @@ def check_bridge_idle(port):
         raise sync_linear.SyncError("A bridge or loopback listener already exists. Leave it running and reconcile its owner first.")
 
 
+def safe_observe(fn):
+    try:
+        return bool(fn())
+    except OSError:
+        return None
+
+
 def record_bridge_observation(directory, port, request_id):
     """Explicit status check only; bounded metadata, no credentials or identity proof."""
     if (not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", request_id)
             or type(port) is not int or not 1024 <= port <= 65535):
         raise PreflightError("Invalid diagnostic request")
 
-    def observe(fn):
-        try:
-            return bool(fn())
-        except OSError:
-            return None
-
     observation = {"version": 1, "requestId": request_id,
                    "observedAt": sync_linear.iso(sync_linear.utc_now()),
-                   "listener": observe(lambda: bridge_listening(port)),
-                   "process": observe(bridge_running)}
+                   "listener": safe_observe(lambda: bridge_listening(port)),
+                   "process": safe_observe(bridge_running)}
     sync_linear.atomic_write(directory / BRIDGE_HEALTH_FILE, observation)
     return observation
 
@@ -372,6 +378,105 @@ def stop_bridge(process):
     except subprocess.TimeoutExpired:
         print("Bridge stop not confirmed. Inspect the existing supervisor; no force-kill attempted.", flush=True)
         return False
+
+
+def provider_recovery_status(directory, source, config, phase):
+    """Best-effort fixed status without exposing errors or inventing a fetch."""
+    try:
+        if not poll.scope_matches(directory, config):
+            return
+        success = request = None
+        try:
+            record = read_status(directory, source)
+            if record.get("scope") == config:
+                success = record.get("lastSuccessAt")
+                request = record.get("requestId")
+        except (OSError, ValueError, TypeError):
+            pass
+        poll.status(directory, source, config, phase, success, request,
+                    "Worker exited; retry scheduled" if phase == "error" else None)
+    except (OSError, ValueError, TypeError):
+        # A status filesystem failure must not cascade into other services.
+        pass
+
+
+def supervise_provider(directory, source, config, fetch, stop, failures):
+    """Retry only this owned read-only worker, using the original in-memory key."""
+    delay = RECOVERY_INITIAL
+    recovering = False
+    try:
+        while not stop.is_set():
+            if not poll.scope_matches(directory, config):
+                if not stop.is_set():
+                    print(source + " scope changed; stopping console. Review the new scope.", flush=True)
+                    failures.append(source)
+                    stop.set()
+                break
+            started = time.monotonic()
+            recovering = False
+            try:
+                poll.watch(directory, source, config, fetch, INTERVALS[source],
+                           sleep=stop.wait, stop_requested=stop.is_set)
+            except Exception:
+                # Raw exceptions may contain paths or credentials.
+                pass
+            if stop.is_set():
+                break
+            if not poll.scope_matches(directory, config):
+                print(source + " scope changed; stopping console. Review the new scope.", flush=True)
+                failures.append(source)
+                stop.set()
+                break
+            if time.monotonic() - started >= RECOVERY_STABLE:
+                delay = RECOVERY_INITIAL
+            recovering = True
+            provider_recovery_status(directory, source, config, "error")
+            print(f"{source} worker ended; retrying in {delay} seconds. Other services remain active.", flush=True)
+            if stop.wait(delay):
+                break
+            delay = min(RECOVERY_MAX, delay * 2)
+    finally:
+        # poll.watch normally writes stopped itself. Also cover an interrupted
+        # retry wait or a failed watch that never wrote its final status.
+        if recovering or stop.is_set():
+            provider_recovery_status(directory, source, config, "stopped")
+
+
+class BridgeRecovery:
+    """Manage only a supervisor launched by this console; never adopt/kill a listener."""
+    def __init__(self, command, port):
+        self.command, self.port = command, port
+        self.process = None
+        self.started = self.next_attempt = 0
+        self.delay = RECOVERY_INITIAL
+
+    def tick(self, now):
+        if self.process is not None:
+            if self.process.poll() is None:
+                return
+            self.process = None
+            if now - self.started >= RECOVERY_STABLE:
+                self.delay = RECOVERY_INITIAL
+            self.next_attempt = now + self.delay
+            print(f"Bridge supervisor exited; retrying in {self.delay} seconds. Provider workers remain active.", flush=True)
+            self.delay = min(RECOVERY_MAX, self.delay * 2)
+            return
+        if now < self.next_attempt:
+            return
+        try:
+            # A dead supervisor might leave an orphan child, or another owner
+            # may have started a listener. Fail closed; never signal either.
+            check_bridge_idle(self.port)
+            self.process = start_bridge(self.command)
+            self.started = now
+            print("Trusted Android bridge supervisor started.", flush=True)
+        except (OSError, sync_linear.SyncError):
+            print(f"Bridge unavailable or already owned; retrying in {self.delay} seconds. No existing process was stopped.", flush=True)
+            self.next_attempt = now + self.delay
+            self.delay = min(RECOVERY_MAX, self.delay * 2)
+
+    def stop(self):
+        return self.process is None or stop_bridge(self.process)
 
 
 def run_services(args, directory, config, command):
@@ -409,19 +514,6 @@ def run_services(args, directory, config, command):
         if command:
             check_bridge_idle(args.bridge_port)
         control = stack.enter_context(control_run(args.home))
-        def worker(source, fetch):
-            try:
-                poll.watch(directory, source, config, fetch, INTERVALS[source],
-                           sleep=stop.wait, stop_requested=stop.is_set)
-                if not stop.is_set():
-                    print(source + " scope changed or poll ended; stopping console.", flush=True)
-                    failures.append(source)
-            except Exception:
-                print(source + " stopped unexpectedly; inspect local status.", flush=True)
-                failures.append(source)
-            finally:
-                stop.set()
-
         def request_stop(*_):
             stop.set()
 
@@ -429,11 +521,13 @@ def run_services(args, directory, config, command):
         old_term = signal.signal(signal.SIGTERM, request_stop)
         try:
             if command and not stop.is_set():
-                bridge = start_bridge(command)
+                bridge = BridgeRecovery(command, args.bridge_port)
+                bridge.tick(time.monotonic())
             for source in sources:
                 if stop.is_set():
                     break
-                thread = threading.Thread(target=worker, args=(source, fetch_for(source, keys.pop(source), config, stop)))
+                thread = threading.Thread(target=supervise_provider, args=(
+                    directory, source, config, fetch_for(source, keys.pop(source), config, stop), stop, failures))
                 thread.start()
                 threads.append(thread)
             print("Services requested. Check each fresh dashboard status and Android connection.", flush=True)
@@ -447,19 +541,22 @@ def run_services(args, directory, config, command):
                     print("Local owner stop requested.", flush=True)
                     stop.set()
                     break
+                if not poll.scope_matches(directory, config):
+                    print("Integration scope changed; stopping owned services for review.", flush=True)
+                    failures.append("scope")
+                    stop.set()
+                    break
+                if bridge is not None:
+                    bridge.tick(time.monotonic())
                 labels = service_labels(directory, config, args.bridge_port if command else None)
                 if labels != previous:
                     print(" | ".join(labels), flush=True)
                     previous = labels
-                if bridge is not None and bridge.poll() is not None:
-                    print("Bridge supervisor exited; stopping owned workers.", flush=True)
-                    failures.append("bridge")
-                    stop.set()
         finally:
             stop.set()
             print("\nStopping owned services; waiting for in-flight work.", flush=True)
             if bridge is not None:
-                if not stop_bridge(bridge):
+                if not bridge.stop():
                     failures.append("bridge")
             for thread in threads:
                 thread.join()
@@ -469,7 +566,8 @@ def run_services(args, directory, config, command):
             for source in sources[:len(threads)]:
                 if status_label(directory, source, config) != "Stopped (last reported)":
                     failures.append(source)
-            if command and (bridge_running() or bridge_listening(args.bridge_port)):
+            if command and (safe_observe(bridge_running) is not False or
+                            safe_observe(lambda: bridge_listening(args.bridge_port)) is not False):
                 failures.append("bridge")
             if failures:
                 print("Needs attention: " + ", ".join(sorted(set(failures))))
@@ -487,8 +585,8 @@ def run_services(args, directory, config, command):
 def service_labels(directory, config, port=None, observation=None):
     labels = [name + ": " + status_label(directory, source, config) for source, name in (("linear", "Linear"), ("github", "GitHub"))]
     if port is not None:
-        listener = bridge_listening(port) if observation is None else observation["listener"]
-        process = bridge_running() if observation is None else observation["process"]
+        listener = safe_observe(lambda: bridge_listening(port)) if observation is None else observation["listener"]
+        process = safe_observe(bridge_running) if observation is None else observation["process"]
         labels.append("Android bridge: " + ("Loopback listening (verify authenticated phone connection)" if listener is True else
               "No loopback listener observed" if listener is False else "Loopback check unavailable") +
               ("; same-user bridge process present" if process is True else "; process check unavailable" if process is None else ""))
@@ -498,6 +596,39 @@ def service_labels(directory, config, port=None, observation=None):
 def print_summary(directory, config, port=None, observation=None):
     for label in service_labels(directory, config, port, observation):
         print(label)
+
+
+def start_tmux_console(args):
+    """Explicitly open the same visible console in an owner-managed tmux session."""
+    if not local_control_supported() or not sys.stdin.isatty():
+        raise PreflightError("Use the existing non-root Linux/WSL owner in an interactive terminal.")
+    tmux = shutil.which("tmux")
+    if not tmux:
+        raise PreflightError("tmux is unavailable. Use the existing visible service console.")
+    # Scoped name, no reuse or termination of an existing session. No secrets
+    # in argv: the inner console still confirms START and reads hidden keys.
+    session = "herdr-ops-services-" + hashlib.sha256(os.fsencode(args.home.resolve())).hexdigest()[:12]
+    script = Path(__file__).resolve()
+    command = [sys.executable, str(script), "--home", str(args.home), "--hold-console"]
+    if args.bridge_repo is not None:
+        command += ["--bridge-repo", str(args.bridge_repo), "--bridge-port", str(args.bridge_port)]
+        for enabled, flag in [(args.bridge_windows_core, "--bridge-windows-core"),
+                              (args.bridge_approvals, "--bridge-approvals"),
+                              (args.bridge_terminal_view, "--bridge-terminal-view"),
+                              (args.bridge_activity_events, "--bridge-activity-events")]:
+            if enabled:
+                command.append(flag)
+    command.append("start")
+    if subprocess.run([tmux, "new-session", "-d", "-s", session, "-c", str(script.parent.parent),
+                       shlex.join(command)], check=False).returncode != 0:
+        print("No new service session created. Inspect the existing session with tmux ls.", file=sys.stderr)
+        return 1
+    print("Service console session: " + session + ". Confirm START and enter hidden keys there.", flush=True)
+    action = "switch-client" if os.environ.get("TMUX") else "attach-session"
+    if subprocess.run([tmux, action, "-t", "=" + session], check=False).returncode != 0:
+        print("Session created, attachment not confirmed. Use tmux ls and attach to the named service session.", file=sys.stderr)
+        return 1
+    return 0
 
 
 def main():
@@ -510,10 +641,13 @@ def main():
     p.add_argument("--bridge-terminal-view", action="store_true")
     p.add_argument("--bridge-activity-events", action="store_true")
     p.add_argument("--hold-console", action="store_true", help="Keep interactive result visible until Enter (desktop service terminal)")
+    p.add_argument("--tmux", action="store_true", help="Owner-started dedicated tmux service console (Linux/WSL; start only)")
     p.add_argument("--diagnostic-id", help="Optional matching local status observation request; no service changes")
     p.add_argument("action", choices=("status", "start", "stop"))
     args = p.parse_args()
     try:
+        if args.tmux and (args.action != "start" or args.hold_console):
+            raise PreflightError("--tmux is for an explicit interactive start, without --hold-console.")
         if args.hold_console and not local_control_supported():
             raise PreflightError("Desktop service controls require the existing non-root Linux/WSL owner.")
         if not args.home.is_absolute() or not args.home.is_dir():
@@ -532,6 +666,8 @@ def main():
             observation = record_bridge_observation(directory, args.bridge_port, args.diagnostic_id) if args.diagnostic_id else None
             print_summary(directory, config, args.bridge_port if command else None, observation)
             return 0
+        if args.tmux:
+            return start_tmux_console(args)
         return run_services(args, directory, config, command)
     except KeyboardInterrupt:
         print("\nCancelled.")

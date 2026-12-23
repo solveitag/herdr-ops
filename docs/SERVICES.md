@@ -20,10 +20,22 @@ python3 scripts/services.py --home /path/to/app-home stop
 
 The start and stop commands are intentional lifecycle actions, not examples to run together. The optional bridge requires its existing authorized mobile checkout; see the [Android connection guide](https://github.com/solveitag/herdr-ops-android/blob/main/docs/trusted-connection.md). Do not re-enroll a trusted phone merely because the tunnel dropped.
 
+## Optional dedicated tmux service console
+
+On Linux/WSL with tmux installed, start the same owner-confirmed console in a dedicated app-home-scoped session instead of the foreground start command above:
+
+```bash
+python3 scripts/services.py --home /path/to/app-home --tmux start
+```
+
+If using Android, include the same reviewed mobile checkout and previously enabled bridge flags in this command. Never run two consoles or combine this with the standalone supervised bridge. Confirm `START` and enter the existing read-only keys at the hidden prompts. Detach with Ctrl+B, then D; list sessions using `tmux ls` and reattach with `tmux attach -t <service-session>` (inside another tmux client, use `tmux switch-client -t <service-session>`). A name collision does not replace or adopt an existing session. Herdr UI closure or SSH client detachment need not end this dedicated session; the authenticated phone SSH forward must remain active.
+
+Individual unexpected provider exits retry independently with bounded 2 to 60 second backoff. The owned bridge supervisor retries only when the existing same-user process and loopback checks report idle; unknown listeners are never adopted or stopped. Ordinary API failures use the existing poll interval. Explicit stop, Ctrl+C, termination of the console or changed integration scope stops the owned group rather than retrying it. A terminated tmux server or host reboot still requires an explicit owner start and re-entering keys. No logon task, new credential store, extra listener, or automatic agent lifecycle action is added. Do not inject failures during real work or pending approvals.
+
 ## Recover existing Spaces manually
 
 The Spaces tab shows existing native layouts independently of current agent reports. Select the exact ready Space to switch to its existing terminal. A retained shell or previous scrollback does not prove that an agent is still running; unavailable machine inventory is not an empty workspace.
 
 Before a computer reboot, finish or explicitly pause live work and resolve pending requests, preserve changes and handoff notes in their intended checkouts, then stop only the reviewed provider and bridge consoles you own. Close Herdr normally. Preserve original agent identities, profiles, session IDs, directories and permissions locally, never in Git.
 
-After your normal startup, check the existing Spaces before creating anything new. Inspect the original terminal and verify its program, checkout, exact session and permissions. If the original agent is still running, leave it alone. Resume an intentionally stopped session only after checking for duplicates and confirming a clean shell prompt. Never type a shell command into an active agent composer. The optional `scripts/recovery_plan.py --help` describes a read-only planner that prints a command for an exact session; it does not launch it. Recheck integrations and phone connectivity separately. No automatic recovery is included.
+After your normal startup, check the existing Spaces before creating anything new. Inspect the original terminal and verify its program, checkout, exact session and permissions. If the original agent is still running, leave it alone. Resume an intentionally stopped session only after checking for duplicates and confirming a clean shell prompt. Never type a shell command into an active agent composer. The optional `scripts/recovery_plan.py --help` describes a read-only planner that prints a command for an exact session; it does not launch it. Recheck integrations and phone connectivity separately. No automatic agent/session recovery is included.
