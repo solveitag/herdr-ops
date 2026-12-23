@@ -327,17 +327,138 @@ class ServiceTests(unittest.TestCase):
         def watch(directory, source, config, fetch, interval, sleep, stop_requested):
             started.wait(timeout=3)
             fetch()
-            # Model a scope ending. Both threads must be joined and locks released.
+            # An actual scope change is not eligible for automatic recovery.
+            atomic_write(directory / "integration-config.json", {**config,
+                "linear": {"team": "OTHER", "projects": ["Example"]}})
             p.status(directory, source, config, "stopped")
         mock_fetch = Mock(return_value={})
         with patch.object(sys.stdin, "isatty", return_value=True), patch("builtins.input", return_value="START"), patch.object(s.sync_linear, "read_hidden_token", side_effect=["fictional-linear", "github_pat_fictional"]), patch.object(s, "fetch_for", return_value=mock_fetch), patch.object(s.poll, "watch", side_effect=watch), patch.object(s.subprocess, "Popen") as spawn:
             result = s.run_services(self.args(), self.directory, self.config, None)
-            self.assertEqual(result, 1)  # stopped because of unexpected poll ending, not owner request
+            self.assertEqual(result, 1)  # changed scope requires owner review
             spawn.assert_not_called()
         self.assertEqual(mock_fetch.call_count, 2)
         for source in ("linear", "github"):
             with sync_lock(self.directory / s.LOCKS[source]):
-                self.assertEqual(s.status_label(self.directory, source, self.config), "Stopped (last reported)")
+                self.assertEqual(s.read_status(self.directory, source)["phase"], "stopped")
+
+    def test_provider_recovers_its_own_failure_and_respects_stop(self):
+        stop = threading.Event()
+        failures = []
+        calls = []
+        def watch(directory, source, config, fetch, interval, sleep, stop_requested):
+            calls.append(source)
+            if len(calls) == 1:
+                raise RuntimeError("fictional private exception")
+            stop.set()
+            p.status(directory, source, config, "stopped")
+        # Use a fake immediate retry wait without tripping the shared stop event.
+        with patch.object(s.poll, "watch", side_effect=watch), patch.object(stop, "wait", return_value=False) as wait:
+            s.supervise_provider(self.directory, "linear", self.config, Mock(), stop, failures)
+        self.assertEqual(calls, ["linear", "linear"])
+        wait.assert_called_once_with(s.RECOVERY_INITIAL)
+        self.assertEqual(failures, [])
+        self.assertEqual(s.read_status(self.directory, "linear")["phase"], "stopped")
+        self.assertFalse((self.directory / p.FILES["github"][1]).exists())
+
+    def test_owner_stop_during_provider_retry_wait_prevents_relaunch(self):
+        stop = threading.Event()
+        failures = []
+        def wait(_):
+            stop.set()
+            return True
+        with patch.object(s.poll, "watch", side_effect=RuntimeError("fictional")) as watch, \
+                patch.object(stop, "wait", side_effect=wait):
+            s.supervise_provider(self.directory, "linear", self.config, Mock(), stop, failures)
+        watch.assert_called_once()
+        self.assertEqual(failures, [])
+        self.assertEqual(s.read_status(self.directory, "linear")["phase"], "stopped")
+
+    def test_provider_does_not_retry_after_scope_change(self):
+        stop = threading.Event()
+        failures = []
+        def watch(*args, **kwargs):
+            atomic_write(self.directory / "integration-config.json", {**self.config,
+                "linear": {"team": "OTHER", "projects": ["Example"]}})
+        with patch.object(s.poll, "watch", side_effect=watch) as watch, patch.object(stop, "wait") as wait:
+            s.supervise_provider(self.directory, "linear", self.config, Mock(), stop, failures)
+        watch.assert_called_once()
+        wait.assert_not_called()
+        self.assertTrue(stop.is_set())
+        self.assertEqual(failures, ["linear"])
+
+    def test_bridge_supervisor_restarts_only_when_idle_and_after_backoff(self):
+        first, second = Mock(), Mock()
+        first.poll.side_effect = [None, 1]
+        second.poll.return_value = None
+        recovery = s.BridgeRecovery(["reviewed-bridge"], 18765)
+        with patch.object(s, "check_bridge_idle", side_effect=[None, SyncError("occupied"), None]) as idle, \
+                patch.object(s, "start_bridge", side_effect=[first, second]) as start, \
+                patch.object(s, "stop_bridge", return_value=True) as stop:
+            recovery.tick(100)
+            recovery.tick(101)
+            recovery.tick(102)
+            recovery.tick(103)  # initial backoff
+            self.assertEqual(start.call_count, 1)
+            recovery.tick(104)  # orphan or other listener found; do not start
+            self.assertEqual(start.call_count, 1)
+            recovery.tick(107)
+            self.assertEqual(start.call_count, 1)
+            recovery.tick(108)
+            self.assertEqual(start.call_count, 2)
+            self.assertEqual(idle.call_count, 3)
+            self.assertTrue(recovery.stop())
+            stop.assert_called_once_with(second)
+        first.send_signal.assert_not_called()
+        first.kill.assert_not_called()
+
+    def test_bridge_spawn_failure_does_not_raise_or_stop_providers(self):
+        recovery = s.BridgeRecovery(["reviewed-bridge"], 18765)
+        with patch.object(s, "check_bridge_idle"), patch.object(s, "start_bridge", side_effect=OSError("fictional")) as start:
+            recovery.tick(0)
+            recovery.tick(1)
+            self.assertEqual(start.call_count, 1)
+            recovery.tick(2)
+            self.assertEqual(start.call_count, 2)
+        self.assertTrue(recovery.stop())
+
+    def test_bridge_status_probe_failure_is_unknown_not_fatal(self):
+        with patch.object(s, "bridge_listening", side_effect=OSError("fictional")), \
+                patch.object(s, "bridge_running", side_effect=OSError("fictional")):
+            labels = s.service_labels(self.directory, self.config, 18765)
+        self.assertIn("Loopback check unavailable", labels[-1])
+        self.assertIn("process check unavailable", labels[-1])
+
+    def test_tmux_launch_is_explicit_scoped_and_keeps_hidden_prompts_in_console(self):
+        repo = self.home / "reviewed checkout"
+        args = self.args(bridge_repo=repo, bridge_windows_core=True, bridge_terminal_view=True)
+        with patch.object(s, "local_control_supported", return_value=True), \
+                patch.object(sys.stdin, "isatty", return_value=True), \
+                patch.object(s.shutil, "which", return_value="/fixture/tmux"), \
+                patch.dict(s.os.environ, {"TMUX": "fixture"}, clear=True), \
+                patch.object(s.subprocess, "run", return_value=Mock(returncode=0)) as run, \
+                patch.object(s.sync_linear, "read_hidden_token") as prompt:
+            self.assertEqual(s.start_tmux_console(args), 0)
+        launch, attach = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(launch[:4], ["/fixture/tmux", "new-session", "-d", "-s"])
+        self.assertTrue(launch[4].startswith("herdr-ops-services-"))
+        self.assertEqual(attach, ["/fixture/tmux", "switch-client", "-t", "=" + launch[4]])
+        command = s.shlex.split(launch[-1])
+        self.assertIn(str(repo), command)
+        self.assertIn("--bridge-terminal-view", command)
+        self.assertNotIn("--bridge-approvals", command)
+        self.assertNotIn("--tmux", command)
+        self.assertIn("--hold-console", command)
+        self.assertEqual(command[-1], "start")
+        prompt.assert_not_called()
+
+    def test_tmux_existing_session_or_creation_failure_never_attaches_or_kills(self):
+        with patch.object(s, "local_control_supported", return_value=True), \
+                patch.object(sys.stdin, "isatty", return_value=True), \
+                patch.object(s.shutil, "which", return_value="/fixture/tmux"), \
+                patch.object(s.subprocess, "run", return_value=Mock(returncode=1)) as run:
+            self.assertEqual(s.start_tmux_console(self.args()), 1)
+        run.assert_called_once()
+        self.assertIn("new-session", run.call_args.args[0])
 
 
 class VisibleConsoleTests(unittest.TestCase):

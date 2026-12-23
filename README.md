@@ -10,7 +10,7 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 
 *The v0.3.9 workspace illustration uses fictional projects, tickets, PRs, agent labels and terminal content to show explicit assignment reporting and background agents. It is not a live screenshot or native acceptance evidence. The supporting Activity, Digest, Projects and Help illustrations below show the earlier v0.3.6 design; Integration Health shows v0.3.8.*
 
-**v0.3.9 (beta)** · Source-available · Read-only integrations
+**v0.4.2 (beta)** · Source-available · Read-only integrations
 
 ## What it does
 
@@ -24,7 +24,9 @@ A local engineering dashboard for [Herdr desktop](https://herdr.dev/). See your 
 - Use Attention to review live requests, blockers and PR review signals, then open the actual native terminal.
 - Follow observed changes in Activity, with optional local history (off by default).
 - Use Digest and Projects for dated delivery totals and current ticket flow.
-- Search offline Help for setup, commands, retention and troubleshooting.
+- Open offline Help for guided setup, a searchable curated Changelog, commands, retention and troubleshooting.
+- View opt-in structured agent decision requests, progress and handoffs in Reports. These are agent assertions, not verified outcomes or native approvals.
+- Keep the optional visible service console in a dedicated owner-started tmux session on Linux/WSL. Individual provider workers and the owned bridge supervisor retry unexpected exits independently; host reboot still requires manual startup.
 
 Engineering Ops does not write to Linear or GitHub, grant approvals, launch agents, merge PRs or deploy software. This is an independent Herdr layout containing two custom mods, not a fork or official Herdr product.
 
@@ -71,7 +73,7 @@ You need Herdr desktop (not the TUI), its core runtime and Python 3.10+. Node.js
 
 Read [integration setup](docs/CONNECT.md) before using a token. The provider scripts run visibly in a terminal, prompt for credentials locally, and retain only scoped metadata in the app home. They support manual snapshots and foreground polling. The desktop mod reads those files.
 
-**Compatibility:** Windows Herdr desktop with WSL foreground workers is the tested native pilot environment. The v0.3.8 development pilot passed native mod checks, workspace recovery (owner-confirmed), wide light-mode Health, Board, Activity and Services checks, and an explicit local Android bridge observation with expiry while the phone remained connected. The v0.3.9 development pilot also passed isolated native mod checks, a side-by-side layout switch, explicit Codex and Claude assignment changes, background agent visibility and coordinated Android reporting. Native Linux and macOS desktop behavior has not been verified. Both v0.3.8 version-named mods passed the native check command in an isolated profile from a normal Windows PowerShell session. No automatic startup is included.
+**Compatibility:** Windows Herdr desktop with WSL foreground workers is the tested native pilot environment. The v0.3.8 development pilot passed native mod checks, workspace recovery (owner-confirmed), wide light-mode Health, Board, Activity and Services checks, and an explicit local Android bridge observation with expiry while the phone remained connected. The v0.3.9 development pilot also passed isolated native mod checks, a side-by-side layout switch, explicit Codex and Claude assignment changes, background agent visibility and coordinated Android reporting. Native Linux and macOS desktop behavior has not been verified. Both v0.3.8 version-named mods passed the native check command in an isolated profile from a normal Windows PowerShell session. The v0.4.2 development candidates passed both Windows native mod checks and a side-by-side Help Changelog rendering check. In a scoped Windows/WSL pilot the owner-started tmux console, SSH tunnel reconnection and owned bridge supervisor restart recovered successfully with Android v0.1.19. Independent provider fault injection, full host reboot, and the full new structured-report workflow were not independently native-tested in this release cycle. No automatic startup is included.
 
 ## Ticket navigation
 
@@ -87,7 +89,7 @@ Open **Activity** for observed agent, Linear and GitHub changes. By default, onl
 
 Open **Digest** or **Projects** to switch between Today and Last 7 days. Counts represent available, scoped snapshots rather than a complete delivery audit. See [reporting](docs/REPORTING.md).
 
-**Help**, at the top right, includes searchable offline docs, manual workspace recovery guidance and generic command examples. The [Android companion and mobile bridge](https://github.com/solveitag/herdr-ops-android) are separate projects. Keep the supervised standalone bridge if already configured, or use the optional reviewed combined service console on Linux/WSL. Do not run both startup methods. Desktop-only use needs no mobile checkout.
+**Help**, at the top right, includes a searchable curated [Changelog](CHANGELOG.md), guided setup, manual workspace recovery and generic command examples. Open **Reports** to review [structured agent requests, progress and handoffs](docs/STRUCTURED_REPORTS.md) for current scoped tickets. The [Android companion and mobile bridge](https://github.com/solveitag/herdr-ops-android) are separate projects. Keep the supervised standalone bridge if already configured, or use the optional reviewed combined service console on Linux/WSL. Do not run both startup methods. Desktop-only use needs no mobile checkout.
 
 ## Documentation
 
@@ -96,6 +98,8 @@ Open **Digest** or **Projects** to switch between Today and Last 7 days. Counts 
 - [Installation, validation and removal](docs/INSTALL.md)
 - [Integration setup](docs/CONNECT.md)
 - [Services and workspace recovery](docs/SERVICES.md)
+- [Guided setup](docs/GUIDED_SETUP.md)
+- [Structured agent reports](docs/STRUCTURED_REPORTS.md)
 - [Integration Health](docs/INTEGRATION_HEALTH.md)
 - [Configuration and architecture](docs/INTEGRATION_CONFIG.md)
 - [Agent reporting](docs/AGENTS.md)

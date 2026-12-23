@@ -843,3 +843,27 @@ test('background Core agents are exact live native reports without pane identity
  const request=groups.actionable.find(x=>x.address===bg.address);
  assert.equal(request.target,null);assert.match(request.detail,/Background agent/);
 });
+
+import { structuredAgentReports } from '../mods/engineering-ops/model.js';
+test('structured reports require exact live current assignment and allowed issue, and reject invalid fields',()=>{
+ const at=Date.now(), expiry=Math.floor(at/1000)+3600;
+ const context='v2:codex:'+'a'.repeat(16)+':'+'b'.repeat(32)+':'+expiry;
+ const assignment=context+':DEV-1';
+ const p={question:'Which approach?', options:['Queue','Inline'],recommendation:1,reason:'Timeout risk'};
+ const h={recipient:'Review',summary:'Changes ready',verification:'Tests not run',next:'Review'};
+ const progress={state:'ready-for-review',summary:'Changes ready',tests:'passed',next:'Review'};
+ const encode=data=>JSON.stringify({v:1,assignment,data});
+ const t={address:'t1',state:'live',status:'working',report:{app:'codex',state:'working'},labels:{
+  'engineering-ops.assignment-context':context,'engineering-ops.assignment':assignment,
+  'engineering-ops.report.decision':encode(p),'engineering-ops.report.handoff':encode(h),'engineering-ops.report.progress':encode(progress)}};
+ const a=[{address:'t1',app:'codex'}], issues=[{identifier:'DEV-1'}];
+ assert.deepEqual(structuredAgentReports(a,[t],issues,true,at).map(r=>r.kind),['decision','progress','handoff']);
+ assert.deepEqual(structuredAgentReports(a,[t],issues,false,at),[]);
+ assert.deepEqual(structuredAgentReports(a,[t],[],true,at),[]);
+ assert.deepEqual(structuredAgentReports(a,[t,t],issues,true,at),[]);
+ assert.deepEqual(structuredAgentReports(a,[t],issues,true,at+3600001),[]);
+ t.labels['engineering-ops.report.decision']=encode({...p,recommendation:9});
+ assert.deepEqual(structuredAgentReports(a,[t],issues,true,at).map(r=>r.kind),['progress','handoff']);
+ t.labels['engineering-ops.assignment']=context+':DEV-2';
+ assert.deepEqual(structuredAgentReports(a,[t],[...issues,{identifier:'DEV-2'}],true,at),[]);
+});

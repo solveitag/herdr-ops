@@ -1288,6 +1288,38 @@ test('Help search matches headings, prose and commands without changing shared b
  click(v.render(cx),'help-back');assert.equal(v.mode,'board');
 });
 
+test('Help changelog presents curated release milestones, links and offline search',()=>{
+ const sharedState=new Map([[model.SEARCH_KEY,'DEV-1']]);
+ const {instance:v,calls}=view({sharedState});
+ v.mode='board';
+ for(const width of [1600,600,320]){
+   v.width=width;
+   click(v.render(cx),'ops-help');
+   click(v.render(cx),'help-topic-changelog');
+   let tree=v.render(cx),article=id(tree,'help-article');
+   const content=strings(article);
+   assert.ok(content.includes('What is new'));
+   const titles=['v0.4.2: Service recovery','v0.4.1: Structured agent reports','v0.4.0: Guided setup','v0.3.9: Current agent assignments','v0.3.8: Integration health','v0.3.7: Workspaces and service controls','v0.3.6: Delivery and project dashboards','v0.3.5: Local activity history','v0.3.2 to v0.3.4: Attention and activity'];
+   let last=-1;
+   for(const title of titles){const at=content.indexOf(title);assert.ok(at>last,title);last=at;}
+   assert.match(content,/tmux.*host reboot/);
+   assert.ok(!content.includes('python3 scripts/services.py'));
+   click(tree,'help-section-changelog-0-open');
+   assert.equal(v.helpTopic,'recovery');
+   assert.ok(strings(id(v.render(cx),'help-article')).includes('--tmux start'));
+   v.helpSearchInput.set_value('changelog tmux');
+   tree=v.render(cx);
+   assert.match(strings(id(tree,'help-article')),/1 matching section.*Changelog.*v0.4.2: Service recovery/);
+   click(tree,'help-result-changelog-0');
+   assert.equal(v.helpTopic,'changelog');
+   assert.equal(v.helpQuery,'');
+   click(v.render(cx),'help-back');
+   assert.equal(v.mode,'board');
+ }
+ assert.equal(sharedState.get(model.SEARCH_KEY),'DEV-1');
+ assert.deepEqual(calls,[]);
+});
+
 test('retained shell spaces appear with zero live agents and exact native selection',async()=>{
  const machines=[{name:null,layout:'ready'},{name:'test-core',layout:'ready'}];
  const spaces=[{id:'test-core/s1',name:'Example Coordinator',machine:'test-core',active:true,status:null,tabs:[{id:'test-core/tab1',panes:1}],branch:'main'},
@@ -1405,6 +1437,33 @@ test('Services opens without execution, saves only local fields, then launches f
   name:'Engineering Ops Services (start)',machine:'',argv:model.serviceConsoleArgs(sampleServiceProfile,'/fabricated','start'),focus:true,folder:'/home/example/reviewed'
  }]]);
  assert.match(strings(v.render(cx)),/terminal requested.*Your agents remain.*Click an agent/);
+});
+test('Setup guide lives in Help, with a shortcut from Services and no automatic launch or edits',async()=>{
+ const profile={...sampleServiceProfile,bridgeRepo:'/home/example/mobile'};
+ const raw=JSON.stringify(profile),files=new Map([[localServiceFile,raw]]);
+ const {instance:v,calls}=view({localFiles:files});
+ await click(v.render(cx),'ops-services');await drainJobs();
+ assert.ok(!strings(v.render(cx)).includes('Agent ticket reporting (optional)'));
+ click(v.render(cx),'services-setup-guide');
+ assert.equal(v.mode,'help');assert.equal(v.helpTopic,'setup');
+ for(const [width,columns] of [[1450,3],[1000,2],[600,1]]){
+   v.width=width;const tree=v.render(cx);
+   assert.equal(id(tree,'help-setup-row-0-0').kids.length,columns);
+   assert.equal(flatten(tree).filter(n=>n?.props?.id?.startsWith('help-setup-card-')).length,5);
+ }
+ click(v.render(cx),'help-section-setup-3-open');
+ assert.equal(v.helpTopic,'reporting');
+ assert.match(strings(v.render(cx)),/scripts\/setup_reporting.py/);
+ click(v.render(cx),'help-back');
+ assert.equal(v.mode,'services');
+ v.width=1450;assert.ok(id(v.render(cx),'services-operational-grid'));
+ v.width=700;assert.ok(!id(v.render(cx),'services-operational-grid'));
+ v.width=1450;click(v.render(cx),'services-review-status');
+ assert.equal(v.serviceReview.action,'status');
+ assert.ok(!id(v.render(cx),'services-operational-grid'));
+ assert.ok(id(v.render(cx),'services-launch'));
+ assert.equal(files.get(localServiceFile),raw);
+ assert.deepEqual(calls,[]);
 });
 test('Services refuses modified profile, missing native launch capability and invalid local setup',async()=>{
  let files=new Map([[localServiceFile,JSON.stringify(sampleServiceProfile)]]);
@@ -1688,4 +1747,25 @@ test('background reports appear on both desktop views without native focus or ma
  await board.focus(bg.address);assert.equal(boardCalls.length,0);
  terminalList.splice(0,1);
  assert.ok(!id(rail.render(cx),'ops-agent-host/t30'));
+});
+
+test('structured report view shows scoped requests without launching or changing anything',()=>{
+ const expiry=Math.floor(Date.now()/1000)+3600;
+ const context='v2:codex:'+'a'.repeat(16)+':'+'b'.repeat(32)+':'+expiry;
+ const assignment=context+':DEV-1';
+ const data={question:'Which export method?',options:['Queue','Inline'],recommendation:1,reason:'Timeout risk'};
+ const terminal={address:'t1',state:'live',status:'working',report:{app:'codex',state:'working'},labels:{
+ 'engineering-ops.assignment-context':context,'engineering-ops.assignment':assignment,'engineering-ops.report.decision':JSON.stringify({v:1,assignment,data})}};
+ const {instance:v,calls}=view({terminalList:[terminal]});
+ click(v.render(cx),'ops-structured');
+ let tree=v.render(cx);
+ assert.match(strings(tree),/Which export method/);
+ assert.match(strings(tree),/Recommended option/);
+ assert.match(strings(tree),/Agent-reported, read-only/);
+ click(tree,'report-kind-progress');
+ assert.doesNotMatch(strings(v.render(cx)),/Which export method/);
+ click(v.render(cx),'report-kind-all');
+ v.project='Project Harbor';
+ assert.doesNotMatch(strings(v.render(cx)),/Which export method/);
+ assert.equal(calls.length,0);
 });

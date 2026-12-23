@@ -57,7 +57,7 @@ For a replacement README screenshot, use a separate working demo profile and fic
 
 ## Updating or removing
 
-There is no automatic upgrade. The default installer refuses different existing files. To preserve an older installation, use the explicit `--side-by-side` option; it installs version-named mods and layout, leaving existing files, app-home data, settings and running sessions unchanged. Back up and test in a separate working profile first. For v0.3.9, the versioned layout is `engineering-ops-v0-3-9`; both mod names use the same suffix.
+There is no automatic upgrade. The default installer refuses different existing files. To preserve an older installation, use the explicit `--side-by-side` option; it installs version-named mods and layout, leaving existing files, app-home data, settings and running sessions unchanged. Back up and test in a separate working profile first. For v0.4.2, the versioned layout is `engineering-ops-v0-4-2`; both mod names use the same suffix.
 
 ```powershell
 py scripts/install.py --home "$herdrHome" --side-by-side --dry-run

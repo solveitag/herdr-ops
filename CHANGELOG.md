@@ -1,5 +1,20 @@
 # Release notes
 
+## 0.4.2 (beta)
+
+- Independent bounded restart for each read-only provider worker and the owned Android bridge supervisor. Existing process, listener and scope checks still apply.
+- Optional owner-started dedicated tmux console on Linux/WSL survives client detachment; use existing hidden credential prompts. A terminated tmux server or host reboot requires explicit restart. No unattended startup or automatic agent recovery.
+- Searchable Help Changelog highlights meaningful functionality and reliability changes, with links to the relevant guides.
+- Windows native checks and side-by-side Help rendering passed in the development pilot. Live tunnel reconnection and owned bridge supervisor restart recovered with Android v0.1.19. Independent provider fault injection and full host reboot remain untested.
+
+## 0.4.1 (development milestone included in 0.4.2)
+
+- Opt-in current-ticket structured decision requests, progress and handoffs in Reports and the Android companion. Read-only agent assertions, not verified results or native permission actions.
+
+## 0.4.0 (development milestone included in 0.4.2)
+
+- Guided setup in Help and Services, responsive configuration and review-only project-local Codex and Claude Code hook preparation. No automatic hook installation or changes to running agents.
+
 ## 0.3.9 (beta)
 
 - Opt-in explicit assignment headers for Codex and Claude Code report the current ticket in the local Core terminal. Ticket and scoped Linear title update together.

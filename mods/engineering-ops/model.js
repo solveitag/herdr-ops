@@ -1,5 +1,5 @@
 // Pure functions shared by the Herdr panel and tests. No network or shell access.
-export const APP_VERSION = "0.3.9";
+export const APP_VERSION = "0.4.2";
 // The light palette is scoped to our two mods; never edit Herdr's native
 // theme, terminal ANSI colors, or user settings. Dark mode stays host-native.
 export const OPS_LIGHT_THEME=Object.freeze({
@@ -1163,4 +1163,41 @@ export function serviceCheckoutFromPicker(mode,distro,picked){
     if(/^[A-Za-z]:\//.test(normalized))return serviceAppHome(mode,normalized);
   }
   throw new Error('Unsupported folder');
+}
+
+// A current, explicitly scoped report is data, never a command or approval.
+const reportKinds=['decision','progress','handoff'];
+const reportPlain=(s,n=160)=>typeof s==='string'&&s.length>0&&s.length<=n&&s===s.trim()&&/^[\x20-\x7e]+$/.test(s)&&!/[<>]/.test(s);
+const reportKeys=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(v,k));
+function validReport(kind,p){
+  if(kind==='decision')return reportKeys(p,['question','options','recommendation','reason'])&&reportPlain(p.question)&&Array.isArray(p.options)&&p.options.length>=2&&p.options.length<=3&&p.options.every(x=>reportPlain(x,100))&&new Set(p.options).size===p.options.length&&Number.isInteger(p.recommendation)&&p.recommendation>=1&&p.recommendation<=p.options.length&&reportPlain(p.reason);
+  if(kind==='progress')return reportKeys(p,['state','summary','tests','next'])&&['working','blocked','ready-for-review','reported-complete'].includes(p.state)&&['passed','failed','not-run','unknown'].includes(p.tests)&&reportPlain(p.summary)&&reportPlain(p.next);
+  if(kind==='handoff')return reportKeys(p,['recipient','summary','verification','next'])&&reportPlain(p.recipient,80)&&reportPlain(p.summary)&&reportPlain(p.verification)&&reportPlain(p.next);
+  return false;
+}
+export function structuredAgentReports(agentList,terminals,issues,current,now=Date.now()){
+  if(!current||!Array.isArray(terminals)||terminals.length>1000)return [];
+  const allowed=new Set(issues.map(i=>i.identifier));
+  const seen=new Set(), result=[];
+  for(const a of agentList){
+    if(seen.has(a.address))continue;
+    seen.add(a.address);
+    const t=liveTerminal(a,terminals);
+    const evidence=assignmentEvidence(a,terminals,now);
+    if(!t||evidence.state!=='current'||!allowed.has(evidence.ticket))continue;
+    const app=t.report?.app||t.status?.app||t.agent;
+    const context=t.labels?.[ASSIGNMENT_CONTEXT_LABEL];
+    const assignment=t.labels?.[ASSIGNMENT_LABEL];
+    if(!['codex','claude-code'].includes(app)||typeof context!=='string'||assignment!==context+':'+evidence.ticket)continue;
+    for(const kind of reportKinds){
+      const raw=t.labels?.['engineering-ops.report.'+kind];
+      if(typeof raw!=='string'||raw.length>1200)continue;
+      try{
+        const r=JSON.parse(raw);
+        if(reportKeys(r,['v','assignment','data'])&&r.v===1&&r.assignment===assignment&&validReport(kind,r.data))
+          result.push({address:a.address,ticket:evidence.ticket,kind,data:r.data});
+      }catch(_){}
+    }
+  }
+  return result;
 }
